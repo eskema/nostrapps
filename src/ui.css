@@ -607,7 +607,7 @@ a.ui-author:hover > .ui-author-name {
 .ui-details.sticky > summary {
   position: sticky;
   top: var(--sticky-top);
-  z-index: 1;
+  z-index: 2;
   background: var(--surface);
   opacity: 1;
   color: color-mix(in srgb, var(--text) 40%, var(--surface));
@@ -932,12 +932,13 @@ a.ui-author:hover > .ui-author-name {
 /* ─── Rows that open ──────────────────────────────────────────────
    Item rows as disclosures: small, a rule below, as tall as one holding a
    .btn, a +/– at the end, semibold while open. The rows share a details name,
-   so one opens at a time, and while one is open the list shows only it.
+   so one opens at a time, and while one is open the list shows only it, a
+   back arrow before its line in place of the –, the line stuck at the top.
    rowList() and row() in ui.ts; rowList() also puts .ui-rows-unfolding on the
    list for the moment a row closes, so the rest unfolds then and only then.
      <div class="ui-rows">
        <details class="ui-row" name="my-list">
-         <summary><span>row</span></summary>
+         <summary><svg class="ui-icon ui-row-back">…</svg><span>row</span></summary>
          …what it opens to
        </details>
      </div> */
@@ -1011,6 +1012,29 @@ a.ui-author:hover > .ui-author-name {
 }
 .ui-row[open] > summary::after {
   content: "–";
+}
+/* The open row's line stays at the top while what it opens to scrolls, under
+   the summary of a sticky details around it (--sticky-under, ui.ts). */
+.ui-rows > .ui-row[open] > summary {
+  position: sticky;
+  top: var(--sticky-under, 0px);
+  z-index: 1;
+  background: var(--surface);
+}
+/* The way back to the whole list: an arrow before the open row's line, in
+   place of the –, while it hides others. */
+.ui-row-back {
+  display: none;
+  opacity: var(--dim-l);
+}
+.ui-rows:has(> :not(.ui-row[open], [hidden])) > .ui-row[open] > summary {
+  grid-template-columns: auto 1fr auto;
+}
+.ui-rows:has(> :not(.ui-row[open], [hidden])) > .ui-row[open] > summary > .ui-row-back {
+  display: block;
+}
+.ui-rows:has(> :not(.ui-row[open], [hidden])) > .ui-row[open] > summary::after {
+  content: none;
 }
 
 /* ─── Add control ─────────────────────────────────────────────────

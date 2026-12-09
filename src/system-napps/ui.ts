@@ -335,7 +335,8 @@ export interface DetailsOpts {
   /** The small one under content (`.ui-fold`): a rule above, a dimmed summary. */
   fold?: boolean
   /** The summary stays at the top while the content scrolls under it; an
-   *  offset keeps it that far down, under something else that sticks. */
+   *  offset keeps it that far down, under something else that sticks. What
+   *  sticks inside (an open row's line) sticks under it, at --sticky-under. */
   sticky?: boolean | { top: number | string }
   /** Extra classes for context. */
   class?: string
@@ -356,6 +357,13 @@ export function details(opts: DetailsOpts, ...children: Array<Node | string>): H
   if (typeof opts.summary === "string") s.textContent = opts.summary
   else s.append(el("span", "ui-summary", ...[opts.summary].flat()))
   d.append(s, ...children)
+  if (opts.sticky) {
+    // The summary's bottom once stuck, for what sticks inside to sit under it.
+    const top = typeof opts.sticky === "object" ? stickyLength(opts.sticky.top) : "0px"
+    new ResizeObserver(([e]) =>
+      d.style.setProperty("--sticky-under", `calc(${top} + ${e.borderBoxSize[0].blockSize}px)`)
+    ).observe(s)
+  }
   return d
 }
 
@@ -671,7 +679,8 @@ export function item(opts: ItemOpts, ...controls: HTMLElement[]): HTMLDivElement
 // Rows that open: rowList() holds them, row() is a line that opens to whatever
 // is appended to it. They read like item rows, with a +/– at the end. A list's
 // rows share a details name, so one opens at a time, and while one is open
-// the list shows only it (CSS, .ui-rows). A row goes on the end of its list
+// the list shows only it, a back arrow before its line in place of the –, the
+// line stuck at the top (CSS, .ui-rows). A row goes on the end of its list
 // itself; other lines you append.
 let rowListSerial = 0
 
@@ -707,7 +716,9 @@ export function row(list: HTMLElement, ...summary: Array<string | Node>): HTMLDe
   el.className = "ui-row"
   el.setAttribute("name", list.dataset.rows || "")
   const line = document.createElement("summary")
-  line.append(...summary)
+  const back = icon("back", { flush: "start" })
+  back.classList.add("ui-row-back")
+  line.append(back, ...summary)
   el.appendChild(line)
   list.append(el)
   return el
