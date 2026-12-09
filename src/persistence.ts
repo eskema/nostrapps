@@ -41,6 +41,24 @@ function readJson(key: string, fallback: any): any {
 
 function writeJson(key: string, value: any) {
   localStorage.setItem(key, JSON.stringify(value))
+  if (key === SPACES_KEY) spacesChanged()
+}
+
+// Told after the spaces document is written, once per frame at most.
+const spacesSubs = new Set<() => void>()
+let spacesQueued = false
+function spacesChanged() {
+  if (spacesQueued || !spacesSubs.size) return
+  spacesQueued = true
+  requestAnimationFrame(() => {
+    spacesQueued = false
+    for (const fn of spacesSubs) fn()
+  })
+}
+
+export function subscribeSpaces(fn: () => void): () => void {
+  spacesSubs.add(fn)
+  return () => spacesSubs.delete(fn)
 }
 
 function sanitizeString(value: unknown): string {

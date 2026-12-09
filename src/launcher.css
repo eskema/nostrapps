@@ -2862,6 +2862,9 @@ body.popover-open .napp-body iframe {
 .backup-new .btn {
   margin-left: var(--space-s);
 }
+.share-title-row.config-new {
+  grid-template-columns: 1fr auto auto;
+}
 
 /* The backups list is a rowList(): "new backup" first, then a row per backup,
    its name at the start and its date before the +/–. */
@@ -2894,6 +2897,32 @@ body.popover-open .napp-body iframe {
 .backup-saved .share-action-head {
   grid-template-columns: auto auto;
   cursor: default;
+}
+
+/* Configurations: an app's action, or a space's windows with theirs, under
+   its name past the tick column. */
+.config-detail {
+  display: grid;
+  gap: var(--space-xxs);
+  padding-left: 1.5rem;
+}
+.config-detail:empty {
+  display: none;
+}
+.backup-saved .config-detail.config-windows,
+.backup-saved .share-action > .config-detail {
+  padding-left: 0;
+}
+.config-window {
+  display: grid;
+  gap: var(--space-xxs);
+}
+.config-window > .config-detail {
+  padding-left: var(--space-m);
+}
+.config-action {
+  opacity: 0.6;
+  overflow-wrap: anywhere;
 }
 
 /* A backup's first line: where it stands, then what to do with it. */

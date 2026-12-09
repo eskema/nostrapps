@@ -14,6 +14,7 @@ import { allOpenWindows, getCurrentSpaceId, getPolicy } from "../persistence.js"
 import { author, badge, busy, button, check, code, details, el, empty, item, itemList } from "./ui.js"
 import { actionsSection } from "./actions-section.js"
 import { backupSection } from "./backup-section.js"
+import { configsSection } from "./configs-section.js"
 import { permissionsSection, type Grants } from "./permissions-section.js"
 
 export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): void } = {}) {
@@ -119,13 +120,15 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
   relaysDetails.appendChild(relaysEl)
 
   const backup = backupSection(ctx)
+  const configs = configsSection(ctx)
 
   // Sections live directly on the root panel (user · permissions · actions ·
-  // relays · backups), inserted before the build/reset footer.
+  // relays · backups · configurations), inserted before the build/reset footer.
   panel.insertBefore(permissions.el, buildRow)
   panel.insertBefore(actions.el, buildRow)
   panel.insertBefore(relaysDetails, buildRow)
   panel.insertBefore(backup.el, buildRow)
+  panel.insertBefore(configs.el, buildRow)
 
   // A section-wide action sitting above its list, right aligned — the section's
   // "forget all", next to the per-row "forget" buttons below it.
@@ -233,6 +236,7 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
       unsubRoutes()
       unsubRelays()
       backup.unmount()
+      configs.unmount()
     }
   }
 }

@@ -137,7 +137,7 @@ export function backupEvent(theme: string, name: string, parts: BackupParts): Ev
 }
 
 // Stored values minus the ones the napp's schema marks secret, as text.
-function configValues(nappId: string): Record<string, string> {
+export function configValues(nappId: string): Record<string, string> {
   const { schema, values } = persist.getNappletConfig(nappId)
   const props = schema?.properties ?? {}
   const out: Record<string, string> = {}
@@ -431,7 +431,7 @@ export async function publishBackup(
   return outcomes
 }
 
-async function writeRelays(pubkey: string): Promise<string[]> {
+export async function writeRelays(pubkey: string): Promise<string[]> {
   try {
     const listed = (await loadRelayList(pubkey)).items.filter(i => i.write).map(i => i.url)
     if (listed.length) return listed
