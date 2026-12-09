@@ -53,6 +53,7 @@ Fields:
 - `name <text>`
 - `size <width> [<height>]`: window size, CSS pixels.
 - `grant <capability> <decision>`: a `permission` for this napp only.
+- `handler <action> <kind>:<pubkey>:<d>`: a `forced` `handler` for actions this napp sends. Comes before the `handler` tag for that action. One per action, the first wins.
 - `config <key> <value>`: a napp setting.
 
 ## Bundles
@@ -151,7 +152,7 @@ Can be specific to a single relay.
     ["d", "<id>"],
     ["title", "<name>"],
     ["payload", "f", "[\"<hex pubkey>\",\"<hex pubkey>\"]"],
-    ["a", "35130:<pubkey>:<d1>", "<relay>", "action feed $f", "grant sign allow"],
+    ["a", "35130:<pubkey>:<d1>", "<relay>", "action feed $f", "grant sign allow", "handler profile 35130:<pubkey>:<d2>"],
     ["a", "35130:<pubkey>:<d2>", "<relay>", "name <text>"],
     ["a", "35131:<pubkey>:<d3>", "<relay>", "id <event id>"],
     ["bundle", "b1", "<name>", "tiled"],

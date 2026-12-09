@@ -30,7 +30,15 @@ The launcher is static files. Napps run on wildcard subdomains: serve the same f
 
 ## Napp development
 
-Read [Napp development](./NAPP.md) and use [`napp-env.d.ts`](./napp-env.d.ts) for TypeScript declarations. Napps use `window.napp` as well as `window.nostr` and `window.nostrdb`.
+Read [Napps](./NAPP.md) and use [`napp-env.d.ts`](./napp-env.d.ts) for TypeScript declarations. Napps use `window.napp` as well as `window.nostr` and `window.nostrdb`.
+
+In the launcher's input:
+
+- `/dev` runs a local folder (Chrome, Edge).
+- `/dev <url>` runs one from a local server.
+- `/upload` publishes a folder.
+
+A dev napp's files are read on every request, so a reload picks up changes. Closing its window erases its data.
 
 ## Wasm napps
 
