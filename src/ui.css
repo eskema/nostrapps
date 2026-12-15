@@ -563,6 +563,8 @@ a.ui-author:hover > .ui-author-name {
 
 .ui-details[open] {
   padding-bottom: var(--space-l);
+  padding-left: var(--space-s);
+  border-left: 1px solid var(--rule);
 }
 
 .ui-details > summary {
