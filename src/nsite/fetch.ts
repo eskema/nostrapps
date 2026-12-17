@@ -7,7 +7,7 @@ import { onRelayAuth } from "../relay-auth.js"
 import { Filter } from "@nostr/tools/filter"
 import { normalizeURL } from "@nostr/tools/utils"
 import { NostrEvent } from "@nostr/tools/pure"
-import { NsiteResult } from "../types.js"
+import { NsiteFile, NsiteResult } from "../types.js"
 import { healNapp } from "./heal.js"
 
 export const NSITE_NAMED_KIND = 35128
@@ -72,16 +72,31 @@ export async function fetchNsite(
 
   // have manifest — download files
   const nappId = `${pubkey.slice(0, 16)}~${dTag}`
+  const { files, servers } = await fetchManifestFiles(manifest, onProgress)
 
+  healNapp({ manifest, relays, servers, files })
+
+  const title = getTag(manifest, "title") || null
+
+  return { nappId, files, title, manifest }
+}
+
+// A manifest's files off its blossom servers, each the bytes its path tag
+// names (fetchBlob checks the hash). `servers` are the napp's own, the ones
+// heal writes to. A manifest already here needs no relay: an installed app
+// whose origin lost its files gets them back this way.
+export async function fetchManifestFiles(
+  manifest: NostrEvent,
+  onProgress: (msg: string) => void = () => {}
+): Promise<{ files: Array<NsiteFile & { sha: string }>; servers: string[] }> {
   const paths = manifestPaths(manifest)
   if (paths.length === 0) throw new Error("nsite manifest has no path tags")
 
-  const servers = await blobServers(manifest, pubkey)
+  const servers = await blobServers(manifest, manifest.pubkey)
   // heal only writes to the napp's own servers
   const sources = [...servers, ...addedServers(manifest)]
 
   const files = []
-  const healFiles = []
   for (let i = 0; i < paths.length; i++) {
     const { path, sha, mime } = paths[i]
     onProgress(`Fetching ${i + 1}/${paths.length}: ${path}`)
@@ -92,15 +107,9 @@ export async function fetchNsite(
           sources.join(", ") || "none configured"
         }`
       )
-    files.push({ path, body: blob, mime })
-    healFiles.push({ sha, body: blob, mime })
+    files.push({ path, sha, body: blob, mime })
   }
-
-  healNapp({ manifest, relays, servers, files: healFiles })
-
-  const title = getTag(manifest, "title") || null
-
-  return { nappId, files, title, manifest }
+  return { files, servers }
 }
 
 // The event a pasted pointer (nevent, naddr, nsite host) names: asked of its

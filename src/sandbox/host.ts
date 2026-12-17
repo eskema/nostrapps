@@ -23,7 +23,7 @@ import {
   type ApprovalDetail
 } from "../permissions.js"
 import { openDialog } from "../dialog.js"
-import { nappNameEl } from "../napp-name.js"
+import { nappNameEl, nappNameText } from "../napp-name.js"
 import { dispatchAction } from "../handlers.js"
 import { setPointer } from "../pointer.js"
 import { getStore, onStoreSaved, safeQueryEvents } from "../store.js"
@@ -37,7 +37,7 @@ import { httpFetch, httpFetchImage } from "./wasm-http.js"
 // into a napplet's srcdoc before its verified bytes.
 import nappletBridgeSource from "../../public/napplet-bridge.js?raw"
 import { BlobTooLargeError, readBoundedBlob } from "../nsite/download.js"
-import { fetchBlob } from "../nsite/fetch.js"
+import { fetchBlob, fetchManifestFiles, manifestPaths } from "../nsite/fetch.js"
 import { declaredDomains } from "../nsite/napplet.js"
 import {
   fetchEmojisWithSets,
@@ -2473,6 +2473,7 @@ function mount(
   stageEl.appendChild(win.root)
   openWindows.set(instanceId, win)
   resetInstanceRuntimeState(instanceId, "Window remounted before action registered")
+  watchNappLoad(win, nappId, instanceId, onProgress)
   ensureStageObserver(stageEl)
   scaleFromSaved(win.root, position)
   clampToStage(win.root, stageEl)
@@ -2618,16 +2619,38 @@ async function wasmModuleFor(
   onProgress: (m: string) => void
 ): Promise<ArrayBuffer> {
   onProgress("Reading the module…")
-  try {
-    return (await readDevFile(nappId, `/${WASM_DEFAULT_ENTRY}`)).body
-  } catch {
-    // Not a live folder: an installed or local app, whose files were booted
-    // into its origin.
+  const path = `/${WASM_DEFAULT_ENTRY}`
+  // A live folder or dev server: what went wrong reading it is the error.
+  if (servedLive(nappId)) {
+    try {
+      return (await readDevFile(nappId, path)).body
+    } catch (err: any) {
+      throw new Error(`couldn't read ${path}: ${err?.message || err}`)
+    }
   }
-  const files = await readNappFiles(nappId)
-  const file = files.find(f => f.path === `/${WASM_DEFAULT_ENTRY}`)
-  if (!file) throw new Error(`this napp ships no wasm module (looked for /${WASM_DEFAULT_ENTRY})`)
-  return await file.body.arrayBuffer()
+  // An installed or local app, whose files were booted into its origin.
+  const stored = await readNappFiles(nappId)
+  const file = stored.find(f => f.path === path)
+  if (file) return await file.body.arrayBuffer()
+
+  // Not there. The origin's storage is the browser's to evict or clear, apart
+  // from the launcher's record of the app. A published app's manifest still
+  // names every file by hash: fetched and booted again. A local app has
+  // nothing to fetch from.
+  const none = `this napp ships no wasm module (looked for ${path})`
+  const manifest = getInstalledApp(nappId)?.event
+  if (!manifest) {
+    throw new Error(
+      stored.length ? none : "this napp's files are gone from this browser, install it again"
+    )
+  }
+  if (!manifestPaths(manifest).some(p => p.path === path)) throw new Error(none)
+  console.debug("[sandbox] wasm module gone from its origin, fetching again", { nappId })
+  const name = nappNameText(nappId)
+  const { files } = await fetchManifestFiles(manifest, onProgress)
+  await reinstallFiles(nappId, files, onProgress, name)
+  onProgress(`Fetched ${name} again`)
+  return await files.find(f => f.path === path)!.body.arrayBuffer()
 }
 
 /** reloadWasm starts the module again from scratch and replays the window's
@@ -4313,12 +4336,98 @@ export async function readNappFiles(nappId: string): Promise<NsiteFile[]> {
   }
 }
 
+// ─── Files gone from a napp's origin ────────────────────
+//
+// The origin's storage is the browser's to evict or clear, apart from the
+// launcher's record of the app: the files and the worker go, the record
+// stays. A published app's manifest still names every file by hash, so they
+// are fetched and booted again. What the napp itself kept at its origin went
+// with them, and nothing here brings that back. (A wasm napp's module comes
+// back the same way, in wasmModuleFor.)
+
+// Napps put back this session, never twice: one that still won't load has
+// something else wrong with it.
+const restoredFiles = new Set<string>()
+const restoringFiles = new Map<string, Promise<void>>()
+
+/** watchNappLoad puts a napp's files back when its window loads something
+ * else. The worker ends every document it serves with the napp-ready tag, so
+ * a load without one is the server's 404: the worker or the files are gone. */
+function watchNappLoad(
+  win: NappWindow,
+  nappId: string,
+  instanceId: string,
+  onProgress: (msg: string) => void
+) {
+  if (servedLive(nappId)) return
+  win.iframe?.addEventListener("load", () => {
+    if (readyInstances.has(instanceId)) return
+    // napp-ready is posted before load, and may still land after it.
+    setTimeout(() => {
+      if (readyInstances.has(instanceId) || !openWindows.has(instanceId)) return
+      void restoreNappFiles(nappId, onProgress)
+    }, 1000)
+  })
+}
+
+/** restoreNappFiles checks the origin's files against the manifest, fetches
+ * them all again when any is missing, and reloads the napp's windows that
+ * didn't load. Reading them boots the origin, which registers its worker
+ * again: all a napp with its files intact needed. One run per napp however
+ * many windows ask. */
+function restoreNappFiles(nappId: string, onProgress: (msg: string) => void): Promise<void> {
+  if (restoredFiles.has(nappId)) return Promise.resolve()
+  let run = restoringFiles.get(nappId)
+  if (run) return run
+  const name = nappNameText(nappId)
+  run = (async () => {
+    try {
+      const stored = new Set((await readNappFiles(nappId)).map(f => f.path))
+      const manifest = getInstalledApp(nappId)?.event
+      if (manifest) {
+        if (manifestPaths(manifest).some(p => !stored.has(p.path))) {
+          console.debug("[sandbox] files gone from the napp's origin, fetching again", { nappId })
+          const { files } = await fetchManifestFiles(manifest, onProgress)
+          await reinstallFiles(nappId, files, onProgress, name)
+          onProgress(`Fetched ${name} again`)
+        }
+      } else if (stored.size === 0) {
+        // A local app has nothing to fetch from.
+        throw new Error("its files are gone from this browser, install it again")
+      }
+      restoredFiles.add(nappId)
+      // reloadIframesByNappId, for the windows still without a document: one
+      // that loaded before the origin was emptied keeps running.
+      for (const [instanceId, win] of openWindows) {
+        if (win.root.dataset.nappId !== nappId || !win.iframe) continue
+        if (readyInstances.has(instanceId)) continue
+        resetInstanceRuntimeState(instanceId, "Window reloaded before action registered")
+        win.iframe.src = win.iframe.src
+        replayStoredActions(instanceId)
+      }
+    } catch (err: any) {
+      console.warn("[sandbox] couldn't put a napp's files back", { nappId, err })
+      onProgress(`${name}: ${err?.message || err}`)
+    } finally {
+      restoringFiles.delete(nappId)
+    }
+  })()
+  restoringFiles.set(nappId, run)
+  return run
+}
+
 // ─── Dev apps ───────────────────────────────────────────
 
 const devHandles = new Map<string, FileSystemDirectoryHandle>()
 const devUrls = new Map<string, string>()
 const tempFiles = new Map<string, Map<string, NsiteFile>>()
 const devBootIframes = new Map<string, HTMLIFrameElement>()
+
+// Whether a napp's files are served on demand (a picked folder, a dev server,
+// temp files) rather than booted into its origin.
+function servedLive(nappId: string): boolean {
+  return devHandles.has(nappId) || devUrls.has(nappId) || tempFiles.has(nappId)
+}
 
 export function setDevHandle(nappId: string, handle: FileSystemDirectoryHandle) {
   devHandles.set(nappId, handle)
