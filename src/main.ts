@@ -2742,7 +2742,28 @@ async function sweepEphemeralOrigins() {
   }
 }
 
+// Asks the browser to keep the launcher's own storage through its evictions:
+// the app records, nostrdb, what wasm napps and napplets keep. The browser
+// decides by itself: Chrome says yes to an installed web app or one of the
+// profile's ten most important sites (used often, or bookmarked), Brave says
+// no to a bookmarked one, and neither says yes on localhost. Asked on every
+// load until it holds. Not with nothing to keep yet, since a browser may put
+// the question to the user. An app's origin can't be covered: a grant asked
+// from its frame is recorded for the launcher, so its files are fetched again
+// instead (restoreNappFiles in host.ts).
+async function keepStorage() {
+  if (!account.getPubkey() && persist.getInstalledApps().length === 0) return
+  try {
+    if (await navigator.storage.persisted()) return
+    const kept = await navigator.storage.persist()
+    console.debug("[storage] persist", { kept })
+  } catch {
+    // no storage manager here
+  }
+}
+
 async function init() {
+  void keepStorage()
   persist.resetInstalledPetnames()
   setStatus(
     "Ready — try /apps, /upload, /settings, /logs, /folder, or enter a pubkey/npub/nsite host"
