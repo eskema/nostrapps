@@ -13,7 +13,6 @@ import { installDefaultsRows } from "../napp-permissions.js"
 import { allOpenWindows, getCurrentSpaceId, getPolicy } from "../persistence.js"
 import { author, badge, busy, button, check, code, details, el, empty, item, itemList } from "./ui.js"
 import { actionsSection } from "./actions-section.js"
-import { backupSection } from "./backup-section.js"
 import { configsSection } from "./configs-section.js"
 import { permissionsSection, type Grants } from "./permissions-section.js"
 
@@ -30,6 +29,7 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
   const disconnectedEl = el("div", "settings-account-disconnected")
   const resetBtn = button({ label: "erase all data", variant: "danger", class: "settings-reset-btn" })
   const buildRow = el("div", "settings-build-row", buildLine(), resetBtn)
+
   const panel = el(
     "div",
     "settings-panel",
@@ -119,15 +119,13 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
   relaysEl.className = "perm-list"
   relaysDetails.appendChild(relaysEl)
 
-  const backup = backupSection(ctx)
   const configs = configsSection(ctx)
 
   // Sections live directly on the root panel (user · permissions · actions ·
-  // relays · backups · configurations), inserted before the build/reset footer.
+  // relays · configurations), inserted before the build/reset footer.
   panel.insertBefore(permissions.el, buildRow)
   panel.insertBefore(actions.el, buildRow)
   panel.insertBefore(relaysDetails, buildRow)
-  panel.insertBefore(backup.el, buildRow)
   panel.insertBefore(configs.el, buildRow)
 
   // A section-wide action sitting above its list, right aligned — the section's
@@ -215,7 +213,17 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
 
   // Opening a section is a click, so the window may take the room for it.
   // (`toggle` doesn't bubble — capture reaches it.)
-  panel.addEventListener("toggle", () => opts.fit?.(), true)
+  // The build line and erase show only while the sections under user are all
+  // closed.
+  const sections = [permissions.el, actions.el, relaysDetails, configs.el]
+  panel.addEventListener(
+    "toggle",
+    () => {
+      buildRow.hidden = sections.some(d => d.open)
+      opts.fit?.()
+    },
+    true
+  )
 
   renderPerms()
   const unsubPerms = perms.subscribe(renderPerms)
@@ -235,7 +243,6 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
       unsubHandlers()
       unsubRoutes()
       unsubRelays()
-      backup.unmount()
       configs.unmount()
     }
   }

@@ -400,6 +400,18 @@ type Ui = {
     class?: string
     onAdd: (value: string) => string | void
   }): HTMLDivElement
+  // relays to tick, an add control, then each one sending, ok or its error; send() is yours,
+  // resolving to each url's answer; publish() sends to the ticked ones that don't have it
+  publishFlow(opts: {
+    relays: Array<{ url: string; why?: string }> | Promise<Array<{ url: string; why?: string }>>
+    done?: string[]
+    send: (urls: string[]) => Promise<Record<string, { ok: boolean; error?: string }>>
+    label?: string
+    again?: string
+    button?: false
+    onSent?: (answers: Record<string, { ok: boolean; error?: string }>) => void
+    class?: string
+  }): HTMLDivElement & { publish(): Promise<void> }
   // rows + add control + operations; the row's label and controls are yours, the structure the kit's
   list<T>(opts?: {
     items?: T[]

@@ -32,6 +32,7 @@
 //   • itemList() + item({ label }, …controls)   → `.ui-items` / `.ui-item` rows
 //   • rowList() + row(list, …summary)           → `.ui-rows` / `.ui-row` rows that open
 //   • addControl({ label, onAdd, … })           → the two-step "add an item" form
+//   • publishFlow({ relays, send, done })      → `.ui-publish`, relays to tick, then how each answered
 //   • empty(text)                               → a `.ui-empty` line for when there's nothing
 //   • notice(text, { tone })                    → a `.ui-notice`, a glyph and a line to heed
 //   • busy(el, on)                              → `.ui-busy` on it: it breathes while something works
@@ -834,6 +835,193 @@ export function list<T>(opts: ListOpts<T> = {}): List<T> {
   root.append(rows, none)
   if (opts.add) root.append(addControl(opts.add))
   root.items = opts.items ?? []
+  return root
+}
+
+// ─── publishing ───────────────────────────────────────────────────
+// Where an event goes and how it landed (`.ui-publish`): a row per relay,
+// its address and why it's there, ticked to send; an add control for one
+// more; then each one sending, ok, or its error in red. The button sends to
+// the ticked relays that don't have it; after a send the ones that failed
+// stay ticked, for another go. What sending means is the context's: send()
+// takes the urls and says how each one answered.
+
+export interface PublishRelay {
+  url: string
+  /** Why it's in the list: outbox, inbox… Added ones say "added". */
+  why?: string
+}
+
+export interface PublishAnswer {
+  ok: boolean
+  error?: string
+}
+
+export interface PublishFlowOpts {
+  /** The relays it would go to; a promise shows "finding relays…" until then. */
+  relays: PublishRelay[] | Promise<PublishRelay[]>
+  /** Relays that have it already. */
+  done?: string[]
+  /** Sends to these urls; resolves to each one's answer, by url. */
+  send: (urls: string[]) => Promise<Record<string, PublishAnswer>>
+  /** The button's label before anything was sent; "publish" if not given. */
+  label?: string
+  /** After something was; "retry" if not given. */
+  again?: string
+  /** No button: the context calls publish(). */
+  button?: false
+  /** More controls in the head, before the button. */
+  actions?: HTMLElement[]
+  /** After each send, with every relay's state. */
+  onSent?: (answers: Record<string, PublishAnswer>) => void
+  class?: string
+}
+
+export interface PublishFlow extends HTMLDivElement {
+  /** Sends to the ticked relays that don't have it. Resolves once they answer. */
+  publish(): Promise<void>
+}
+
+type RelayState = {
+  url: string
+  why: string
+  on: boolean
+  sending: boolean
+  answer?: PublishAnswer
+  row?: HTMLDivElement
+}
+
+export function publishFlow(opts: PublishFlowOpts): PublishFlow {
+  const root = el("div", `ui-publish${opts.class ? ` ${opts.class}` : ""}`) as PublishFlow
+  const title = overline("finding relays…")
+  const go = button({ label: opts.label ?? "publish", variant: "outline", onClick: () => void root.publish() })
+  go.hidden = opts.button === false
+  const head = el("div", "ui-publish-head", title, ...(opts.actions ?? []), go)
+  const rows = itemList()
+  const key = (url: string) => url.replace(/\/+$/, "").toLowerCase()
+  const host = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "")
+  const states = new Map<string, RelayState>()
+  let loaded = false
+  let sending = false
+  let sent = !!opts.done?.length
+
+  const add = addControl({
+    label: "add a relay",
+    placeholder: "wss://…",
+    onAdd: value => {
+      let url = value.trim()
+      if (!url) return "type a relay address"
+      if (!/^wss?:\/\//i.test(url)) url = `wss://${url}`
+      try {
+        const u = new URL(url)
+        if (!u.hostname || /\s/.test(url)) throw 0
+      } catch {
+        return "not a relay address"
+      }
+      if (states.has(key(url))) return "already in the list"
+      put({ url, why: "added" })
+      render()
+    }
+  })
+  root.append(head, rows, add)
+
+  function put(r: PublishRelay, answer?: PublishAnswer) {
+    const k = key(r.url)
+    if (states.has(k)) return
+    states.set(k, { url: r.url, why: r.why ?? "", on: true, sending: false, answer })
+  }
+
+  const has = (s: RelayState) => !!s.answer?.ok
+  const toSend = () => [...states.values()].filter(s => s.on && !has(s))
+
+  // In place: a row per relay, made once, its caption and box updated. The
+  // ones that failed first, then those that have it, then the rest.
+  function render() {
+    if (!loaded) return
+    const all = [...states.values()]
+    const rank = (s: RelayState) => (s.answer && !s.answer.ok ? 0 : has(s) ? 1 : 2)
+    const order = [...all].sort((a, b) => rank(a) - rank(b))
+    order.forEach((s, i) => {
+      const row = (s.row ??= rowOf(s))
+      fillRow(s)
+      if (rows.children[i] !== row) rows.insertBefore(row, rows.children[i] ?? null)
+    })
+    rows.querySelector(":scope > .ui-empty")?.remove()
+    if (!all.length) rows.append(empty("no relays found, add one"))
+    const ok = all.filter(has).length
+    title.textContent = sent ? `relays · ${ok} of ${all.length}` : `relays · ${toSend().length} of ${all.length}`
+    const n = toSend().length
+    go.textContent = sent ? (opts.again ?? "retry") : (opts.label ?? "publish")
+    go.disabled = sending || !n
+    if (opts.button !== false) go.hidden = sent && !n
+    add.hidden = sending
+  }
+
+  function rowOf(s: RelayState): HTMLDivElement {
+    const caption = overline("")
+    const box = check({
+      checked: s.on,
+      onChange: on => {
+        s.on = on
+        render()
+      }
+    })
+    const row = item({ label: code(host(s.url)), title: s.url }, caption, box)
+    return row
+  }
+
+  function fillRow(s: RelayState) {
+    const row = s.row!
+    const caption = row.querySelector(".ui-overline") as HTMLElement
+    const box = row.querySelector(".ui-check") as HTMLInputElement
+    const failed = !!s.answer && !s.answer.ok
+    caption.textContent = s.sending ? "sending" : has(s) ? "ok" : failed ? s.answer!.error || "failed" : s.why
+    busy(caption, s.sending)
+    row.classList.toggle("danger", failed && !s.sending)
+    row.classList.toggle("off", !s.on && !has(s))
+    box.hidden = has(s)
+    box.checked = s.on
+    box.disabled = sending
+  }
+
+  root.publish = async () => {
+    const targets = toSend()
+    if (sending || !targets.length) return
+    sending = true
+    for (const s of targets) s.sending = true
+    render()
+    let answers: Record<string, PublishAnswer> = {}
+    try {
+      answers = await opts.send(targets.map(s => s.url))
+    } catch (err: any) {
+      const error = err?.message || String(err)
+      for (const s of targets) answers[s.url] = { ok: false, error }
+    }
+    for (const s of targets) {
+      s.sending = false
+      s.answer = answers[s.url] ?? { ok: false, error: "no answer" }
+    }
+    sending = false
+    sent = true
+    render()
+    const out: Record<string, PublishAnswer> = {}
+    for (const s of states.values()) if (s.answer) out[s.url] = s.answer
+    opts.onSent?.(out)
+  }
+
+  void Promise.resolve(opts.relays).then(
+    list => {
+      for (const url of opts.done ?? []) put({ url, why: "" }, { ok: true })
+      for (const r of list) put(r)
+      loaded = true
+      render()
+    },
+    () => {
+      for (const url of opts.done ?? []) put({ url, why: "" }, { ok: true })
+      loaded = true
+      render()
+    }
+  )
   return root
 }
 

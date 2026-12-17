@@ -3,7 +3,7 @@ import type { OpenCandidate } from "../handlers.js"
 import { nappNameText } from "../napp-name.js"
 import { suggestionRow } from "../suggestion-row.js"
 import { formatPayload } from "../utils.js"
-import { check, code, codeBlock, empty } from "./ui.js"
+import { badge, check, codeBlock, empty } from "./ui.js"
 
 export interface HandlerBodyOpts {
   actionName: string
@@ -21,6 +21,10 @@ export interface HandlerBodyOpts {
   }
   // A "remember this choice" check under the lists, off to start with.
   remember?: boolean
+  // The action's default when it isn't forced: its row first and selected,
+  // its window's when it has one here. Timed, it's picked when the user does
+  // nothing for a few seconds.
+  suggest?: { nappId: string; instanceId?: string; timed: boolean }
   onSelect: (nappId: string, instanceId: string | undefined, remember: boolean) => void
 }
 
@@ -40,7 +44,7 @@ export function buildHandlerBody(o: HandlerBodyOpts): HTMLElement {
   const lbl = document.createElement("span")
   lbl.className = "handler-request-label"
   lbl.textContent = "action:"
-  actionLine.append(lbl, code(o.actionName || "(none)"))
+  actionLine.append(lbl, badge(o.actionName || "(none)"))
   request.append(actionLine)
   if (o.payload !== undefined)
     request.append(codeBlock(formatPayload(o.payload), "handler-payload"))
@@ -56,10 +60,13 @@ export function buildHandlerBody(o: HandlerBodyOpts): HTMLElement {
 
   const rows = document.createElement("div")
   rows.className = "handler-rows"
+  let suggested: { el: HTMLElement; pick: () => void } | null = null
   const add = (item: SuggestionItem, pick: () => void) => {
     const el = suggestionRow(item)
     el.addEventListener("click", pick)
     rows.appendChild(el)
+    const s = o.suggest
+    if (s && item.nappId === s.nappId && item.instanceId === s.instanceId) suggested = { el, pick }
   }
 
   // ── already-open windows first (route to an existing one) ──
@@ -100,6 +107,49 @@ export function buildHandlerBody(o: HandlerBodyOpts): HTMLElement {
   }
   root.appendChild(rows)
   if (remember) root.appendChild(remember)
+  if (suggested) suggest(root, rows, suggested, !!o.suggest?.timed)
 
   return root
+}
+
+const TIMED_SECONDS = 5
+
+// The suggested row first and selected. Timed, a line counts down while the
+// picker shows, and the row is picked at zero; anything the user does in the
+// picker stops it.
+function suggest(
+  root: HTMLElement,
+  rows: HTMLElement,
+  s: { el: HTMLElement; pick: () => void },
+  timed: boolean
+) {
+  rows.prepend(s.el)
+  s.el.classList.add("active")
+  if (!timed) return
+  const line = document.createElement("div")
+  line.className = "handler-timer"
+  root.insertBefore(line, rows)
+  let left = TIMED_SECONDS
+  let seen = false
+  const say = () => (line.textContent = `opening in ${left}s`)
+  say()
+  const stop = () => {
+    window.clearInterval(timer)
+    line.remove()
+  }
+  const timer = window.setInterval(() => {
+    // Counted only while it shows; gone after showing, it's over.
+    if (!root.isConnected) {
+      if (seen) window.clearInterval(timer)
+      return
+    }
+    seen = true
+    left--
+    if (left > 0) return say()
+    stop()
+    s.pick()
+  }, 1000)
+  for (const type of ["pointerdown", "wheel", "keydown"]) {
+    root.addEventListener(type, stop, { once: true, capture: true })
+  }
 }

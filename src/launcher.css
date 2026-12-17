@@ -1582,6 +1582,11 @@ body.popover-open .napp-body iframe {
   gap: var(--space-xxs);
   transition: font-size var(--duration-move) var(--ease);
 }
+/* The grids above would beat the UA [hidden] rule. */
+.share-action[hidden],
+.napp-perms-app[hidden] {
+  display: none;
+}
 .share-created .share-action,
 .share-action.frozen {
   font-size: 0.875em;
@@ -2760,6 +2765,10 @@ body.popover-open .napp-body iframe {
 .handler-request-label {
   opacity: 0.6;
 }
+/* A timed default's countdown, over the rows. */
+.handler-timer {
+  opacity: 0.6;
+}
 
 .handler-payload {
   max-height: 12rem;
@@ -2794,8 +2803,10 @@ body.popover-open .napp-body iframe {
 /* "remembered" with "forget all" at the line's end, over the callers' rows. */
 .actions-remembered-head {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto auto minmax(0, max-content);
+  justify-content: start;
   align-items: center;
+  gap: var(--space-xs);
 }
 
 .actions-remembered-head > .btn[hidden] {
@@ -2836,6 +2847,9 @@ body.popover-open .napp-body iframe {
   gap: var(--space-s);
   margin-top: var(--space-xs);
 }
+.settings-build-row[hidden] {
+  display: none;
+}
 
 /* The build stamp, a link button: the kit dims it until hover. */
 .settings-build {
@@ -2864,6 +2878,40 @@ body.popover-open .napp-body iframe {
 }
 .share-title-row.config-new {
   grid-template-columns: 1fr auto auto;
+}
+/* A backup has no title: cancel and save stay at the end. */
+.config-new > .ui-input[hidden] {
+  display: none;
+}
+.config-new > .ui-input[hidden] + .btn {
+  grid-column: 2;
+}
+/* The app types kept, in a row; then the tabs for where things go, and a
+   block per half. */
+/* Wraps like the kit's radios. */
+.config-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-m);
+}
+/* An app: its icon, its name, then "<type> from <author>" on the same line
+   when it fits, else whole on the next, under the icon. */
+.config-app > .ui-app-icon {
+  vertical-align: top;
+  margin-right: var(--space-s);
+}
+.config-app > .napp-byline {
+  display: inline-block;
+}
+/* A row's tick sits on its first line, not across the name and byline. */
+.config-form .share-action-head {
+  align-items: start;
+}
+.config-form .share-action-head > .ui-check {
+  margin-top: calc((1lh - 1rem) / 2);
+}
+.config-form [hidden] {
+  display: none;
 }
 
 /* The backups list is a rowList(): "new backup" first, then a row per backup,
@@ -2920,9 +2968,74 @@ body.popover-open .napp-body iframe {
 .config-window > .config-detail {
   padding-left: var(--space-m);
 }
+/* A part's head with a tick of its own beside it: the apps' and "actions",
+   spaced like the types row. */
+.config-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-m);
+}
+/* An app's action or remembered pick, with its tick. */
+.config-action-pick {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: var(--space-xs);
+  cursor: pointer;
+}
+.config-action-pick > .ui-check {
+  margin-top: calc((1lh - 1rem) / 2);
+}
+/* A permissions line: tick, name and its link; under the name, where the
+   defaults aren't allow, or the install defaults' rows once changed. */
+.share-action.config-permission {
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: var(--space-s);
+}
+.config-permission .share-action-name {
+  align-self: baseline;
+}
+.config-permission > .btn-link {
+  justify-self: start;
+}
+.config-permission > .ui-overline,
+.config-permission > .config-detail {
+  grid-column: 1 / -1;
+}
+.config-permission > .ui-overline {
+  padding-left: 1.5rem;
+}
+.config-form.no-actions .config-action-pick,
+.config-form.no-actions .config-window > .config-detail {
+  display: none;
+}
 .config-action {
   opacity: 0.6;
   overflow-wrap: anywhere;
+}
+/* An action's name in a dimmed line: as dim as the line, not dimmed again. */
+.config-action .ui-badge,
+.config-payload > summary .ui-badge {
+  opacity: 1;
+}
+/* A payload summed up, opening to all of it: the kit's fold as an action
+   line, without its rule and room. */
+.config-payload {
+  border-top: 0;
+}
+.config-payload > summary {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.config-payload[open] {
+  padding-bottom: var(--space-xs);
+}
+.config-pubkeys {
+  display: grid;
+  gap: var(--space-xxs);
+  padding-top: var(--space-xxs);
 }
 
 /* A backup's first line: where it stands, then what to do with it. */

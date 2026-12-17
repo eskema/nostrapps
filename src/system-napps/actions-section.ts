@@ -160,8 +160,14 @@ export function actionsSection(opts: ActionsSectionOpts) {
       const own = defaults[action]
       const inherited = !own && action.startsWith("view:") ? defaults["view"] : undefined
       const picked = own ?? inherited
-      const text = picked ? nappNameText(picked) + (inherited ? " (from view)" : "") : ""
-      if (r.dflt.textContent !== text) r.dflt.textContent = text
+      // The name as an element: the author's fills in once the profile does.
+      const key = picked ? `${picked}${inherited ? " (from view)" : ""}` : ""
+      if (r.dflt.dataset.key !== key) {
+        r.dflt.dataset.key = key
+        r.dflt.replaceChildren(
+          ...(picked ? [nappNameEl(picked), ...(inherited ? [" (from view)"] : [])] : [])
+        )
+      }
       for (const [id, c] of r.checks)
         if (!ids.includes(id)) {
           c.closest("label")?.remove()
@@ -174,6 +180,7 @@ export function actionsSection(opts: ActionsSectionOpts) {
             label: nappNameText(id),
             onChange: on => opts.setDefault(action, on ? id : null)
           })
+          l.querySelector(".ui-check-text")!.replaceChildren(nappNameEl(id))
           c = l.querySelector("input") as HTMLInputElement
           r.checks.set(id, c)
           r.apps.append(l)

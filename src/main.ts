@@ -60,6 +60,7 @@ import { openDialog } from "./dialog.js"
 import {
   promptNappPolicy,
   promptSharedSpace,
+  promptAppGrants,
   NEW_SPACE,
   type PolicyPromptOpts
 } from "./napp-permissions.js"
@@ -121,7 +122,7 @@ import { clearDecisions, onRowRevoked } from "./permissions.js"
 import { openPopover } from "./popover.js"
 import { setPointer, getPointer } from "./pointer.js"
 import { moveBefore } from "./dom.js"
-import { buildHandlerBody } from "./system-napps/handler.js"
+import { buildHandlerBody, type HandlerBodyOpts } from "./system-napps/handler.js"
 import { suggestionRow } from "./suggestion-row.js"
 import * as persist from "./persistence.js"
 import * as handlers from "./handlers.js"
@@ -714,6 +715,7 @@ async function updateNapp(target: {
   dTag: string
   relayHints: string[]
   kind?: number
+  version?: string
 }) {
   if (!target?.pubkey) throw new Error("updateNapp: missing pubkey")
   console.debug("[launch] updateNapp", {
@@ -748,9 +750,10 @@ async function updateNapplet(target: {
   dTag: string
   relayHints: string[]
   kind?: number
+  version?: string
 }) {
   setStatus(`Checking update…`)
-  const resolved = await resolveNapplet({ ...target, kind: target.kind! }, setStatus)
+  const resolved = await resolveNappletVersion({ ...target, kind: target.kind! })
   const nappId = persist.computeNappId(resolved.manifest)
   const label = resolved.title || resolved.dTag
   setStatus(`Updating ${label}…`)
@@ -761,6 +764,34 @@ async function updateNapplet(target: {
       (reloaded ? ` — reloaded ${reloaded} window${reloaded === 1 ? "" : "s"}` : "")
   )
   refreshSuggestions()
+}
+
+// A napplet at a version when it's found, else the latest.
+async function resolveNappletVersion(target: {
+  pubkey: string
+  dTag: string
+  relayHints: string[]
+  kind: number
+  version?: string
+}): Promise<ResolvedNapplet> {
+  const { version, ...rest } = target
+  if (version) {
+    try {
+      return await resolveNapplet({ ...rest, id: version }, setStatus)
+    } catch {}
+  }
+  return resolveNapplet(rest, setStatus)
+}
+
+// An installed app older than `version`, updated to it when it's found. At
+// that version or newer, or the version gone, it's kept.
+async function updateToVersion(naddr: string, version: string) {
+  const target = resolveInput(naddr)
+  const installed = persist.getInstalledApp(nappIdFor(target))?.event
+  if (!installed || installed.id === version) return
+  const { manifest } = await fetchManifest({ ...target, version })
+  if (manifest?.id !== version || manifest.created_at <= installed.created_at) return
+  await updateNapp({ ...target, version })
 }
 
 // ─── inter-app calling (actions) ────────────────────────────────
@@ -801,13 +832,20 @@ async function runNappAction(
     }
     try {
       // Where it goes, in order: the caller's remembered route, the action's
-      // default, the one way there is (the one app, or the one open window:
-      // an open system napp, which isn't offered again as a new one), the
-      // picker.
+      // default when forced, the one way there is (the one app, or the one
+      // open window: an open system napp, which isn't offered again as a new
+      // one), the picker, with a default that isn't forced first in it.
       const fits = (id: string) =>
         candidates.includes(id) || openCandidates.some(c => c.window.nappId === id)
       const route = routes.getRoute(callerNappId, name)
-      const dflt = routes.getDefault(name)
+      const handler = routes.getDefaultHandler(name)
+      const dflt = handler && fits(handler.nappId) ? handler.nappId : undefined
+      // A singleton default's window in this space, when it has one.
+      const dfltWindow =
+        dflt && handler!.singleton
+          ? openCandidates.find(c => c.window.nappId === dflt && c.spaceId === currentSpaceId)?.window
+              .instanceId
+          : undefined
       let nappId: string
       let existingInstanceId: string | undefined
       let picked = false
@@ -820,12 +858,9 @@ async function runNappAction(
           existingInstanceId = route.instanceId
         remember = !!route.instanceId && !existingInstanceId
         via = "remembered"
-      } else if (dflt && fits(dflt)) {
+      } else if (dflt && handler!.mode === "forced") {
         nappId = dflt
-        // The default's window in this space when it has one, else a new one.
-        existingInstanceId = openCandidates.find(
-          c => c.window.nappId === dflt && c.spaceId === currentSpaceId
-        )?.window.instanceId
+        existingInstanceId = dfltWindow
         via = "default"
       } else {
         picked = candidates.length + openCandidates.length !== 1
@@ -839,7 +874,10 @@ async function runNappAction(
             payload,
             candidates,
             openCandidates,
-            remember: true
+            remember: true,
+            ...(dflt
+              ? { suggest: { nappId: dflt, instanceId: dfltWindow, timed: handler!.mode === "timed" } }
+              : {})
           })
         }
       }
@@ -1038,6 +1076,7 @@ async function pickHandler(o: {
   candidates: string[]
   openCandidates: handlers.OpenCandidate[]
   remember: boolean
+  suggest?: HandlerBodyOpts["suggest"]
 }): Promise<[nappId: string, instanceId: string | undefined, remember: boolean]> {
   const { callerNappId, actionName, candidates, openCandidates } = o
   let payload = o.payload
@@ -1063,6 +1102,7 @@ async function pickHandler(o: {
       openCandidates,
       currentSpaceId,
       remember: o.remember,
+      suggest: o.suggest,
       apps: {
         list: () => persist.getInstalledApps(),
         get: (nappId: string) => persist.getInstalledApp(nappId),
@@ -1175,11 +1215,13 @@ const systemCtx: SystemCtx = {
   // Use a thunk so the reference resolves to the function declared later.
   isInstalled: (nappId: string) => !!persist.getInstalledApp(nappId),
   wasInstalled: (nappId: string) => !!persist.getInstalledApp(nappId),
-  install: async (raw: string, opts?: { launch?: boolean }) => {
+  install: async (raw: string, opts?: { launch?: boolean; version?: string }) => {
     const nappId = await install(raw, opts)
     void deliverPendingAction(nappId)
     return nappId
   },
+  grantApps: (title, apps) => grantApps(title, apps),
+  updateToVersion: (naddr, version) => updateToVersion(naddr, version),
   dropPendingAction,
   tryApp: async (raw: string) => {
     await tryAddress(raw)
@@ -2830,7 +2872,8 @@ async function openInstalled(nappId: string, petname: string, spaceId: string) {
   win.focus()
 }
 
-async function install(raw: string, opts: { launch?: boolean } = {}): Promise<string> {
+// A version: that one when it's found, else the latest.
+async function install(raw: string, opts: { launch?: boolean; version?: string } = {}): Promise<string> {
   // A temp app, not kept yet (the Apps card's keep): kept. Its card is up
   // from the moment its window is, before there is anything to keep.
   if (sharedTemps.has(raw)) return keepTempApp(raw)
@@ -2853,10 +2896,10 @@ async function install(raw: string, opts: { launch?: boolean } = {}): Promise<st
 
   // NIP-5D napplet (its own kind) takes the srcdoc loader, not the nsite path.
   if (resolved.kind && isNappletKind(resolved.kind)) {
-    return installNapplet({ ...resolved, kind: resolved.kind }, opts)
+    return installNapplet({ ...resolved, kind: resolved.kind, version: opts.version }, opts)
   }
 
-  const fetched = await fetchNsite(resolved, setStatus)
+  const fetched = await fetchNsite({ ...resolved, version: opts.version }, setStatus)
   console.debug("[install] nsite fetched", {
     nappId: fetched.nappId,
     title: fetched.title,
@@ -2921,11 +2964,12 @@ async function installNapplet(
     dTag: string
     relayHints: string[]
     kind: number
+    version?: string
   },
   { launch = true }: { launch?: boolean } = {}
 ): Promise<string> {
   setStatus("Resolving napplet…")
-  const resolved = await resolveNapplet(target, setStatus)
+  const resolved = await resolveNappletVersion(target)
   const nappId = persist.computeNappId(resolved.manifest)
   persist.assertSameAuthor(nappId, resolved.manifest.pubkey)
 
@@ -3658,6 +3702,45 @@ async function runLinkActions(actions: LinkAction[]) {
       setStatus(`${a.name} failed: ${err.message}`)
     }
   }
+}
+
+// A configuration's new apps on one permission screen: each manifest looked
+// up, the screen shown, the grants stored. An app that can't be found is left
+// to its install, which fails on its own.
+async function grantApps(
+  title: string,
+  apps: Array<{ naddr: string; version?: string; current?: NappPolicy }>
+): Promise<boolean> {
+  const found: Array<{ nappId: string; manifest: NostrEvent; current?: NappPolicy }> = []
+  for (const a of apps) {
+    try {
+      const target = resolveInput(a.naddr)
+      const nappId = nappIdFor(target)
+      if (persist.hasPolicy(nappId)) continue
+      setStatus(`Looking up ${target.dTag}…`)
+      const { manifest } = await fetchManifest({ ...target, version: a.version })
+      if (manifest) found.push({ nappId, manifest, current: a.current })
+    } catch {}
+  }
+  setStatus("")
+  if (!found.length) return true
+  const tag = (e: NostrEvent, name: string) => e.tags.find(t => t[0] === name)?.[1]
+  const granted = await promptAppGrants({
+    title,
+    apps: found.map(({ nappId, manifest, current }) => ({
+      key: nappId,
+      title: tag(manifest, "title") || tag(manifest, "d") || nappId,
+      icon: directIconSrc(tag(manifest, "icon")),
+      type: manifestAppType(manifest),
+      author: manifest.pubkey,
+      declaredDomains: requiresFromEvent(manifest),
+      optionalDomains: optionalFromEvent(manifest),
+      current
+    }))
+  })
+  if (!granted) return false
+  for (const [nappId, policy] of granted) persist.setPolicy(nappId, policy)
+  return true
 }
 
 // The link's apps in a new ephemeral space. False when it didn't open.

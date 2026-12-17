@@ -858,6 +858,16 @@ a.ui-author:hover > .ui-author-name {
 .ui-check:checked::after {
   transform: scale(1);
 }
+/* Some of what it stands for is checked, not all: a dash. */
+.ui-check:indeterminate {
+  background: var(--surface);
+  border-color: var(--text);
+}
+.ui-check:indeterminate::after {
+  -webkit-mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTQgOGg4Ii8+PC9zdmc+");
+  mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTQgOGg4Ii8+PC9zdmc+");
+  transform: scale(1);
+}
 
 /* ─── Item list ───────────────────────────────────────────────────
    A column of hairline-separated rows: the row's text, one line cut with an
@@ -921,6 +931,30 @@ a.ui-author:hover > .ui-author-name {
 .ui-compact .ui-item {
   gap: var(--space-xs);
   padding-block: var(--space-xxs);
+}
+
+/* ─── Publishing ──────────────────────────────────────────────────
+   publishFlow() in ui.ts: a head (how many, the button), a row per relay
+   (address, why or how it went, a box to send there), an add control.
+     <div class="ui-publish">
+       <div class="ui-publish-head"><span class="ui-overline">relays · 3 of 4</span><button class="btn btn-outline">publish</button></div>
+       <div class="ui-items">…</div>
+       <div class="ui-add">…</div>
+     </div> */
+.ui-publish-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+.ui-publish-head > .ui-overline {
+  margin-right: auto;
+}
+/* a relay left out of this send */
+.ui-publish .ui-item.off {
+  opacity: 0.45;
+}
+.ui-publish .ui-check[hidden] {
+  display: none;
 }
 
 /* A row that failed, item({ tone: "danger" }): its label and caption in the

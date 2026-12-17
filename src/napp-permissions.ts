@@ -10,7 +10,7 @@ import { openDialog } from "./dialog.js"
 import { appIcon, type AppIconSize, button, check, input, radio, tabs } from "./system-napps/ui.js"
 import { nameEl, nappNameEl } from "./napp-name.js"
 import { ASKABLE } from "./permissions.js"
-import { getInstallDefaults, setInstallDefaults } from "./persistence.js"
+import { getInstallDefaults, setInstallDefaults, type InstallDefaults } from "./persistence.js"
 import type { NappPolicy } from "./types.js"
 
 // Title + short description per grantable capability. Keys are the requires
@@ -55,6 +55,20 @@ const CAP_ORDER = [
   "link",
   "config"
 ]
+
+// The rows a new napp's or napplet's install screen has, as it shows them.
+export function capabilityRows(
+  napplet: boolean
+): Array<{ name: string; title: string; desc: string }> {
+  return defaultsKeys(napplet).map(name => ({
+    name,
+    ...(!napplet && IDENTITY_INFO[name] ? IDENTITY_INFO[name] : CAP_INFO[name])
+  }))
+}
+
+function defaultsKeys(napplet: boolean): string[] {
+  return napplet ? CAP_ORDER : [...IDENTITY_GROUP, "link", "dev"]
+}
 
 // Everything the launcher can actually provide: the NAP domains we implement,
 // plus the launcher-local ones (ui auto-granted, network always open).
@@ -260,6 +274,56 @@ export function promptSharedSpace(opts: {
           }
           return { name: chosen, policies: new Map([...sections].map(([k, s]) => [k, s.read()])) }
         })
+      )
+      return wrap
+    }
+  })
+}
+
+// The apps a configuration installs, granted on one screen: each with its
+// own rows, ticked as the configuration says or else as the install defaults
+// do. Resolves to the grants keyed by `key`, or null if cancelled.
+export function promptAppGrants(opts: {
+  title: string
+  apps: Array<Omit<SharedAppPrompt, "installed" | "actions"> & { author?: string; current?: NappPolicy }>
+}): Promise<Map<string, NappPolicy> | null> {
+  return openDialog<Map<string, NappPolicy> | null>({
+    dismissValue: null,
+    class: "napp-perms-dialog",
+    queue: { kind: "configuration", name: opts.title },
+    build: resolve => {
+      const wrap = document.createElement("div")
+      wrap.className = "napp-perms"
+      const title = document.createElement("div")
+      title.className = "share-title-row"
+      const lead = document.createElement("span")
+      lead.className = "share-title-lead"
+      lead.textContent = "install"
+      title.append(lead, opts.title)
+      wrap.appendChild(title)
+      const sections = new Map<string, PolicySection>()
+      for (const app of opts.apps) {
+        const el = document.createElement("div")
+        el.className = "napp-perms-app share-app"
+        const head = sectionHead({ ...app, iconSize: "s" })
+        head.querySelector(".napp-perms-name")?.classList.add("ui-title")
+        el.appendChild(head)
+        const section = policySection(
+          {
+            title: "",
+            declaredDomains: app.declaredDomains,
+            optionalDomains: app.optionalDomains,
+            type: app.type,
+            current: app.current
+          },
+          null
+        )
+        sections.set(app.key, section)
+        el.appendChild(section.el)
+        wrap.appendChild(el)
+      }
+      wrap.appendChild(
+        actionRow(resolve, "Install", () => new Map([...sections].map(([k, s]) => [k, s.read()])))
       )
       return wrap
     }
@@ -473,16 +537,24 @@ function grantRows(
 // Settings' defaults for new installs, napplets' or nsites' and napps': every
 // row one can get, as the install screen shows them, saved as they change.
 export function installDefaultsRows(napplet: boolean): HTMLElement {
-  const d = getInstallDefaults(napplet)
-  const keys = napplet ? CAP_ORDER : [...IDENTITY_GROUP, "link", "dev"]
+  return defaultsRows(napplet, getInstallDefaults(napplet), d => setInstallDefaults(napplet, d))
+}
+
+// Those rows from `start`, each change reported: unticked is off.
+export function defaultsRows(
+  napplet: boolean,
+  start: InstallDefaults,
+  onChange: (d: InstallDefaults) => void
+): HTMLElement {
+  const keys = defaultsKeys(napplet)
   const rows = grantRows(
     keys,
-    k => !d.off.includes(k),
-    k => d.ask.includes(k),
+    k => !start.off.includes(k),
+    k => start.ask.includes(k),
     napplet ? "napplet" : undefined,
     () => {
       const { domains, ask } = rows.read()
-      setInstallDefaults(napplet, { off: keys.filter(k => !domains.includes(k)), ask })
+      onChange({ off: keys.filter(k => !domains.includes(k)), ask })
     }
   )
   return rows.el

@@ -26,13 +26,15 @@ const COLLECT_TIMEOUT_MS = 10000
 
 // The newest manifest for an address, and the relays it was asked of; files
 // are not fetched.
+// With a version, that version when a relay still has it, else the latest.
 export async function fetchManifest(target: {
   pubkey: string
   dTag: string
   relayHints: string[]
   kind?: number
+  version?: string
 }): Promise<{ manifest: NostrEvent | null; relays: string[] }> {
-  const { pubkey, dTag, relayHints, kind = NSITE_NAMED_KIND } = target
+  const { pubkey, dTag, relayHints, kind = NSITE_NAMED_KIND, version } = target
   if (!pubkey) throw new Error("fetchManifest: no pubkey")
 
   // By author, not just by d tag: every author publishes to the napp relays,
@@ -43,6 +45,11 @@ export async function fetchManifest(target: {
   // on) — only without them fan out to the author's write relays and the napp
   // relays.
   const relays = relayHints.length ? [...relayHints] : await manifestRelays(pubkey)
+  if (version) {
+    const found = await collect(relays.map(url => ({ url, filter: { ...filter, ids: [version] } })))
+    const exact = found.find(e => e.id === version && e.pubkey === pubkey && getTag(e, "d") === dTag)
+    if (exact) return { manifest: exact, relays }
+  }
   const events = await collect(relays.map((url: string) => ({ url, filter })))
 
   // Relays are trusted with the filter but not blindly: the one asked for is
@@ -51,7 +58,7 @@ export async function fetchManifest(target: {
 }
 
 export async function fetchNsite(
-  target: { pubkey: string; dTag: string; relayHints: string[]; kind?: number },
+  target: { pubkey: string; dTag: string; relayHints: string[]; kind?: number; version?: string },
   onProgress: (msg: string) => void = () => {}
 ): Promise<NsiteResult> {
   console.debug("fetching nsite", target)

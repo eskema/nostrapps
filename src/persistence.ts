@@ -887,7 +887,18 @@ export const DEFAULT_LOCKED_POLICY: NappPolicy = { domains: [] }
 // domains serviced over the bridge; LAUNCHER_DOMAINS are our extension,
 // enforced by the service worker (ui = inject the component kit). Keep
 // NAP_DOMAINS in sync with NAPPLET_OFFERED (host).
-export const NAP_DOMAINS = ["identity", "theme", "storage", "resource", "relay"]
+export const NAP_DOMAINS = [
+  "identity",
+  "theme",
+  "storage",
+  "resource",
+  "relay",
+  "outbox",
+  "common",
+  "inc",
+  "link",
+  "config"
+]
 export const LAUNCHER_DOMAINS = ["ui"]
 export const ALL_REQUIRES = [...NAP_DOMAINS, ...LAUNCHER_DOMAINS]
 

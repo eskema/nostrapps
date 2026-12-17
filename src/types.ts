@@ -352,7 +352,16 @@ export interface SystemCtx {
   isInstalled(nappId: string): boolean
   wasInstalled(nappId: string): boolean
   // `launch: false` installs a napplet without opening its window.
-  install(raw: string, opts?: { launch?: boolean }): Promise<string>
+  // A version: that one when it's found, else the latest.
+  install(raw: string, opts?: { launch?: boolean; version?: string }): Promise<string>
+  // An installed app older than `version`, updated to it when it's found.
+  updateToVersion(naddr: string, version: string): Promise<void>
+  // The apps a configuration installs, granted on one screen before any is:
+  // their grants stored, so each install skips its own. False when cancelled.
+  grantApps(
+    title: string,
+    apps: Array<{ naddr: string; version?: string; current?: NappPolicy }>
+  ): Promise<boolean>
   // Opens an address as a temp app, without installing it (or the app, when
   // it's here already).
   tryApp?(raw: string): Promise<void>

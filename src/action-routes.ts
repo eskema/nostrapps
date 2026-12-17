@@ -6,6 +6,8 @@
 
 const ROUTES_KEY = "nostrapps:action-routes"
 const DEFAULTS_KEY = "nostrapps:action-defaults"
+// How a default takes its action, where it isn't forced to its window here.
+const MODES_KEY = "nostrapps:action-default-modes"
 
 export type Route = {
   nappId: string
@@ -19,6 +21,12 @@ export type Route = {
 type Routes = Record<string, Record<string, Route>>
 // action → nappId
 type Defaults = Record<string, string>
+// forced: straight to the napp. suggested: the picker opens with it first and
+// selected. timed: as suggested, and it takes the action when the user does
+// nothing for a few seconds. singleton: to its open window here, if any.
+export type DefaultMode = "forced" | "suggested" | "timed"
+export type DefaultHow = { mode: DefaultMode; singleton: boolean }
+const FORCED: DefaultHow = { mode: "forced", singleton: true }
 
 // The launcher input and links are one caller.
 export function callerKey(callerNappId: string): string {
@@ -108,19 +116,41 @@ export function forgetRoutesTo(nappId: string) {
 // The default for an action; a view:<kind> without one falls back to the
 // generic "view" default, as the handler lookup does with the handlers.
 export function getDefault(action: string): string | undefined {
+  return getDefaultHandler(action)?.nappId
+}
+
+// The default with how it takes the action.
+export function getDefaultHandler(action: string): ({ nappId: string } & DefaultHow) | undefined {
   const all = readDefaults()
-  return all[action] ?? (action.startsWith("view:") ? all["view"] : undefined)
+  const key = action in all ? action : action.startsWith("view:") && "view" in all ? "view" : null
+  if (!key) return undefined
+  return { nappId: all[key], ...howOf(key) }
+}
+
+export function howOf(action: string): DefaultHow {
+  const h = readJSON<Record<string, DefaultHow>>(MODES_KEY)[action]
+  if (!h || !["suggested", "timed", "forced"].includes(h.mode)) return FORCED
+  return { mode: h.mode, singleton: h.singleton !== false }
+}
+
+function writeHow(action: string, how: DefaultHow | null) {
+  const all = readJSON<Record<string, DefaultHow>>(MODES_KEY)
+  if (how && (how.mode !== "forced" || !how.singleton)) all[action] = how
+  else delete all[action]
+  writeJSON(MODES_KEY, all)
 }
 
 export function listDefaults(): Defaults {
   return readDefaults()
 }
 
-export function setDefault(action: string, nappId: string | null) {
+// Set from settings it is forced, to the napp's window here.
+export function setDefault(action: string, nappId: string | null, how: DefaultHow = FORCED) {
   const all = readDefaults()
   if (nappId) all[action] = nappId
   else delete all[action]
   writeJSON(DEFAULTS_KEY, all)
+  writeHow(action, nappId ? how : null)
   notify()
 }
 
@@ -129,6 +159,7 @@ export function forgetDefaultsTo(nappId: string) {
   const keep = Object.fromEntries(Object.entries(all).filter(([, id]) => id !== nappId))
   if (Object.keys(keep).length === Object.keys(all).length) return
   writeJSON(DEFAULTS_KEY, keep)
+  for (const action of Object.keys(all)) if (!(action in keep)) writeHow(action, null)
   notify()
 }
 
