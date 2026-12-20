@@ -58,7 +58,7 @@ export interface PopoverOptions<T> {
   build: (resolve: (value: T) => void) => Node
   // Returned when light-dismissed (click outside / Esc).
   dismissValue: T
-  // Viewport coordinates to anchor the top-left at (clamped to stay on screen).
+  // Viewport coordinates to anchor the top-left at (kept on screen while open).
   x: number
   y: number
   class?: string
@@ -70,10 +70,26 @@ export function openPopover<T = string>(opts: PopoverOptions<T>): Promise<T> {
     el.className = `app-popover${opts.class ? ` ${opts.class}` : ""}`
     el.popover = "auto" // top layer + light dismiss
 
+    // Kept on screen from its anchor: measured once open, and again as it
+    // grows (an author's name filling in) or the viewport changes. Measured at
+    // the corner: anchored near the right edge it would shrink to the room
+    // left there, then widen past the edge once moved.
+    const pad = 8
+    const clamp = () => {
+      el.style.left = "0px"
+      el.style.top = "0px"
+      const r = el.getBoundingClientRect()
+      el.style.left = `${Math.max(pad, Math.min(opts.x, window.innerWidth - r.width - pad))}px`
+      el.style.top = `${Math.max(pad, Math.min(opts.y, window.innerHeight - r.height - pad))}px`
+    }
+    const resized = new ResizeObserver(clamp)
+
     let settled = false
     const finish = (value: T) => {
       if (settled) return
       settled = true
+      resized.disconnect()
+      window.removeEventListener("resize", clamp)
       try {
         el.hidePopover()
       } catch {}
@@ -90,14 +106,9 @@ export function openPopover<T = string>(opts: PopoverOptions<T>): Promise<T> {
     el.appendChild(opts.build(finish))
     document.body.appendChild(el)
 
-    el.style.left = `${opts.x}px`
-    el.style.top = `${opts.y}px`
     el.showPopover()
-
-    // Clamp into the viewport now that it has a measured size.
-    const r = el.getBoundingClientRect()
-    const pad = 8
-    el.style.left = `${Math.max(pad, Math.min(opts.x, window.innerWidth - r.width - pad))}px`
-    el.style.top = `${Math.max(pad, Math.min(opts.y, window.innerHeight - r.height - pad))}px`
+    clamp()
+    resized.observe(el)
+    window.addEventListener("resize", clamp)
   })
 }

@@ -1727,8 +1727,10 @@ body.popover-open .napp-body iframe {
   inset: auto;
   border: none;
   padding: var(--space-s);
-  max-width: 24rem;
-  max-height: 80vh;
+  /* Never wider or taller than the viewport, less the room openPopover()
+     keeps at its edges. */
+  max-width: min(24rem, calc(100vw - 16px));
+  max-height: min(80vh, calc(100vh - 16px));
   overflow: auto;
   background: var(--surface);
   border-radius: var(--radius-xl);
