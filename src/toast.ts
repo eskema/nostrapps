@@ -59,7 +59,8 @@ function settle<T>(item: Item<T>, value: T) {
   render()
 }
 
-function settleGroup<T>(key: string, value: T) {
+// Also for a caller whose question got answered somewhere else.
+export function settleToasts<T>(key: string, value: T) {
   for (const it of items.filter(it => it.opts.group?.key === key)) settle(it, value)
 }
 
@@ -117,7 +118,7 @@ function render() {
     actions.className = "toast-actions"
     for (const a of g.actions) {
       actions.appendChild(
-        button({ label: a.label, variant: a.variant, onClick: () => settleGroup(key, a.value) })
+        button({ label: a.label, variant: a.variant, onClick: () => settleToasts(key, a.value) })
       )
     }
     bar.append(label, actions)

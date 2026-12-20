@@ -17,13 +17,16 @@ import { normalizeURL } from "@nostr/tools/utils"
 import type { EventTemplate, VerifiedEvent } from "@nostr/tools"
 import { currentSigner } from "./signers/index.js"
 import { getPubkey } from "./account.js"
-import { openToast } from "./toast.js"
+import { openToast, settleToasts } from "./toast.js"
 import { nappNameText } from "./napp-name.js"
 
 const AUTO_KEY = "nostrapps:auto-auth"
 const DECISIONS_KEY = "nostrapps:relay-auth"
+const TOAST_GROUP = "relay-auth"
 
 type Decision = "allow" | "deny"
+// What a toast resolves to. "auto": the switch went on while it was up.
+type Answer = boolean | "auto"
 
 // ─── persisted state ─────────────────────────────────────────────
 
@@ -34,6 +37,8 @@ export function automaticallyAuthOn(): boolean {
 export function setAutomaticallyAuth(on: boolean) {
   if (on) localStorage.setItem(AUTO_KEY, "1")
   else localStorage.removeItem(AUTO_KEY)
+  // The switch answers every toast still up.
+  if (on) settleToasts<Answer>(TOAST_GROUP, "auto")
   notify()
 }
 
@@ -108,8 +113,8 @@ function notify() {
 // Non-modal (a challenge isn't user-initiated), grouped so a burst of relays
 // challenging at once can be answered in one click.
 
-function askRelayAuth(url: string, askedBy?: string): Promise<boolean> {
-  return openToast<boolean>({
+function askRelayAuth(url: string, askedBy?: string): Promise<Answer> {
+  return openToast<Answer>({
     title: askedBy
       ? `${nappNameText(askedBy)} is publishing to a relay that asks for authentication.`
       : "This relay asks for authentication.",
@@ -119,7 +124,7 @@ function askRelayAuth(url: string, askedBy?: string): Promise<boolean> {
       { label: "allow", value: true, variant: "primary" }
     ],
     group: {
-      key: "relay-auth",
+      key: TOAST_GROUP,
       label: n => `${n} relays asking`,
       actions: [
         { label: "deny all", value: false, variant: "outline" },
@@ -136,10 +141,12 @@ const pendingPrompts = new Map<string, Promise<boolean>>()
 function promptRelayAuth(url: string, askedBy?: string): Promise<boolean> {
   const existing = pendingPrompts.get(url)
   if (existing) return existing
-  const p = askRelayAuth(url, askedBy).then(ok => {
-    rememberRelayDecision(url, ok)
+  const p = askRelayAuth(url, askedBy).then(answer => {
     pendingPrompts.delete(url)
-    return ok
+    // Answered by the switch: authenticate, with nothing remembered for the relay.
+    if (answer === "auto") return true
+    rememberRelayDecision(url, answer)
+    return answer
   })
   pendingPrompts.set(url, p)
   return p
