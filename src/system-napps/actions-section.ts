@@ -1,27 +1,15 @@
-// Settings' actions: what's available, an action a row opening to the napps
-// that declare it, one of them to tick as its default (every caller without
-// a route of its own goes there); then what the pickers were told to
-// remember, a caller a row opening to its routes, each to change (the same
-// picker again) or forget. render() puts a new set in place, rows and items
-// added, gone or changed, the rest left as it is, so an open row stays open.
+// Settings' actions, two folds: what's available, an action a row opening to
+// the napps that declare it, one of them to tick as its default (every caller
+// without a route of its own goes there); then, open, what the pickers were
+// told to remember, a caller a row opening to its routes, each to change (its
+// napp and window clicked: the same picker again) or forget. render() puts a
+// new set in place, rows and items added, gone or changed, the rest left as
+// it is, so an open row stays open.
 import type { OpenCandidate } from "../handlers.js"
 import type { Route } from "../action-routes.js"
 import type { InstalledApp } from "../types.js"
 import { nappNameEl, nappNameText } from "../napp-name.js"
-import {
-  badge,
-  button,
-  check,
-  code,
-  details,
-  el,
-  empty,
-  item,
-  itemList,
-  overline,
-  row,
-  rowList
-} from "./ui.js"
+import { badge, button, check, details, el, empty, item, itemList, row, rowList } from "./ui.js"
 
 export type Available = Array<[action: string, nappIds: string[]]>
 export type Defaults = Record<string, string>
@@ -64,17 +52,19 @@ export function actionsSection(opts: ActionsSectionOpts) {
   available.append(noActions, actionRows)
 
   // ── remembered ──
+  const remembered = details({ summary: "remembered", open: true, class: "actions-remembered" })
+  const rememberedSummary = remembered.querySelector("summary") as HTMLElement
   const forgetAll = button({
     label: "forget all",
     variant: "link",
     title: "Forget every choice the pickers remembered",
     onClick: () => opts.forgetAll()
   })
-  const head = el("div", "actions-remembered-head", overline("remembered"), forgetAll)
   const noRoutes = empty("nothing remembered yet")
   const callerRows = rowList("actions-rows")
+  remembered.append(el("div", "perm-list-actions", forgetAll), noRoutes, callerRows)
 
-  section.append(el("div", "perm-list", available, head, noRoutes, callerRows))
+  section.append(el("div", "perm-list", available, remembered))
 
   const actions = new Map<string, ActionRow>()
   const callers = new Map<string, CallerRow>()
@@ -85,7 +75,7 @@ export function actionsSection(opts: ActionsSectionOpts) {
   function actionRow(action: string): ActionRow {
     const dflt = el("span", "actions-default")
     const apps = el("div", "actions-apps")
-    const r = row(actionRows, code(action), dflt)
+    const r = row(actionRows, badge(action), dflt)
     r.append(apps)
     return { el: r, dflt, apps, checks: new Map() }
   }
@@ -118,14 +108,16 @@ export function actionsSection(opts: ActionsSectionOpts) {
     return `${route.nappId}|${windowBadge(route).textContent}|${route.auxiliary ? "aux" : ""}`
   }
 
+  // The action, then where it goes: its napp and window, clicked to change.
   function routeItem(caller: string, action: string, route: Route): HTMLElement {
-    const label = el("span", "actions-route", code(action), " → ", appName(route.nappId))
-    const change = button({
-      label: "change",
+    const target = button({
       variant: "link",
       title: "Choose another napp or window for it",
+      class: "actions-target",
       onClick: () => opts.change(caller, action)
     })
+    target.append(appName(route.nappId), windowBadge(route))
+    const label = el("span", "actions-route", badge(action), " → ", target)
     const forget = button({
       variant: "ghost",
       icon: "close",
@@ -133,7 +125,7 @@ export function actionsSection(opts: ActionsSectionOpts) {
       class: "perm-forget",
       onClick: () => opts.forget(caller, action)
     })
-    return item({ label, title: `${action} from ${caller}` }, windowBadge(route), change, forget)
+    return item({ label, title: `${action} from ${caller}` }, forget)
   }
 
   function render(avail: Available, defaults: Defaults, routes: Routes) {
@@ -190,6 +182,8 @@ export function actionsSection(opts: ActionsSectionOpts) {
     }
 
     const ids = Object.keys(routes)
+    const total = Object.values(routes).reduce((n, its) => n + Object.keys(its).length, 0)
+    rememberedSummary.textContent = `remembered (${total})`
     noRoutes.hidden = ids.length > 0
     forgetAll.hidden = ids.length === 0
     for (const [caller, r] of callers)

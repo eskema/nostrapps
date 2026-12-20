@@ -2802,17 +2802,29 @@ body.popover-open .napp-body iframe {
   padding: var(--space-s) 0;
 }
 
-/* "remembered" with "forget all" at the line's end, over the callers' rows. */
-.actions-remembered-head {
+/* A remembered route: the action, →, its napp and window, the link that
+   changes it. Short of room the napp's name is cut, not the whole link. */
+.actions-route {
   display: grid;
   grid-template-columns: auto auto minmax(0, max-content);
   justify-content: start;
   align-items: center;
   gap: var(--space-xs);
 }
-
-.actions-remembered-head > .btn[hidden] {
-  display: none;
+.actions-target {
+  justify-self: stretch;
+  justify-content: start;
+  min-width: 0;
+}
+.actions-target > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The window's badge whole, and as dim as the link, not dimmed again. */
+.actions-target > .ui-badge {
+  flex-shrink: 0;
+  opacity: 1;
 }
 
 /* A caller's name in its row, cut with an ellipsis. */
