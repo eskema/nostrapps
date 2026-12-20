@@ -983,8 +983,11 @@ a.ui-author:hover > .ui-author-name {
          …what it opens to
        </details>
      </div> */
+/* A column no wider than the list: an open row's content (a line that won't
+   wrap) would otherwise widen it past its container. */
 .ui-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 /* The rest of the list folds away while a row is open, and back after:
