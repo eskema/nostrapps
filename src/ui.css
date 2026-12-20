@@ -548,8 +548,9 @@ a.ui-author:hover > .ui-author-name {
 }
 
 /* ─── Disclosure ──────────────────────────────────────────────────
-   A collapsible <details>: bold dimmed summary, a +/– at its end, a rule
-   below. details() in ui.ts builds it, the summary and then the content.
+   A collapsible <details>: bold summary, dimmed until hovered or open, a +/–
+   at its end, a rule below. details() in ui.ts builds it, the summary and
+   then the content.
      <details class="ui-details"><summary>relays</summary>…</details> */
 .ui-details {
   margin: var(--space-s) 0;
@@ -586,6 +587,8 @@ a.ui-author:hover > .ui-author-name {
 
 .ui-details[open] > summary {
   margin-bottom: var(--space-s);
+  transform: translateX(calc(-1 * var(--space-s) - 1px));
+  background: var(--surface);
 }
 
 .ui-details > summary::after {
@@ -596,15 +599,16 @@ a.ui-author:hover > .ui-author-name {
   content: "–";
 }
 
-.ui-details > summary:hover {
+.ui-details > summary:hover,
+.ui-details[open] > summary {
   opacity: 1;
 }
 
 /* A disclosure whose summary stays at the top while its content scrolls
    under it, details({ sticky: true }): opaque, so its dimming moves from
-   opacity to the text color, full on hover. --sticky-top on the summary
-   sets it lower, under something else that sticks (details({ sticky:
-   { top } })).
+   opacity to the text color, full on hover and open. --sticky-top on the
+   summary sets it lower, under something else that sticks (details({
+   sticky: { top } })).
      <details class="ui-details sticky"><summary>relays</summary>…</details> */
 .ui-details.sticky > summary {
   position: sticky;
@@ -614,7 +618,8 @@ a.ui-author:hover > .ui-author-name {
   opacity: 1;
   color: color-mix(in srgb, var(--text) 40%, var(--surface));
 }
-.ui-details.sticky > summary:hover {
+.ui-details.sticky > summary:hover,
+.ui-details.sticky[open] > summary {
   color: var(--text);
 }
 
