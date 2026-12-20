@@ -7,7 +7,16 @@
 // A share link opens several apps at once; promptSharedSpace lists them on one
 // screen with a single set of grants for every app the link runs.
 import { openDialog } from "./dialog.js"
-import { appIcon, type AppIconSize, button, check, input, radio, tabs } from "./system-napps/ui.js"
+import {
+  appIcon,
+  type AppIconSize,
+  badge,
+  button,
+  check,
+  input,
+  radio,
+  tabs
+} from "./system-napps/ui.js"
 import { nameEl, nappNameEl } from "./napp-name.js"
 import { ASKABLE } from "./permissions.js"
 import { getInstallDefaults, setInstallDefaults, type InstallDefaults } from "./persistence.js"
@@ -617,10 +626,7 @@ function frozenActions(
   for (const a of actions) {
     const row = document.createElement("div")
     row.className = "share-action frozen" + (a.supported ? "" : " unsupported")
-    const name = document.createElement("div")
-    name.className = "share-action-name"
-    name.textContent = a.name
-    row.appendChild(name)
+    row.appendChild(badge(a.name, { class: "share-action-name" }))
     if (a.payload) {
       const text = document.createElement("div")
       text.className = "ui-input share-payload frozen"

@@ -54,7 +54,16 @@ import {
   setLocalInstaller,
   findOpenWindowByNappId
 } from "./sandbox/host.js"
-import { authors as kitAuthors, button, chip, empty, icon, overline, tab } from "./system-napps/ui.js"
+import {
+  authors as kitAuthors,
+  badge,
+  button,
+  chip,
+  empty,
+  icon,
+  overline,
+  tab
+} from "./system-napps/ui.js"
 import { nappNameText } from "./napp-name.js"
 import { openDialog } from "./dialog.js"
 import {
@@ -1119,7 +1128,7 @@ async function pickHandler(o: {
     callerNappId === "launcher" || callerNappId === "link"
       ? await openDialog<Choice>({
           title: "Choose a napp to open this",
-          queue: { kind: "action", name: actionName },
+          queue: { kind: "action", name: badge(actionName) },
           build,
           dismissValue: null // Esc / backdrop cancels
         })

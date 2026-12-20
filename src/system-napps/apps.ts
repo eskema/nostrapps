@@ -359,7 +359,7 @@ export function mount(
           ctx.dropPendingAction?.()
         }
       }),
-      el("div", "apps-actionbar-request", code(actionFilter), payload)
+      el("div", "apps-actionbar-request", badge(actionFilter), payload)
     )
   }
 
@@ -2079,7 +2079,9 @@ function detailInfo(
 
   const dflt = ctx?.apps.get(req.nappId)?.defaultAction
   if (ctx && dflt) {
-    const field = detailField("opens-with", code(`${dflt.name} ${dflt.payload}`), "opens with")
+    const value = el("span", "", badge(dflt.name))
+    if (dflt.payload) value.append(" ", code(dflt.payload))
+    const field = detailField("opens-with", value, "opens with")
     field.appendChild(
       button({
         label: "clear",

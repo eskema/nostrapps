@@ -10,7 +10,7 @@
 // it runs).
 import { openDialog } from "./dialog.js"
 import { sectionHead } from "./napp-permissions.js"
-import { button, check, input } from "./system-napps/ui.js"
+import { badge, button, check, input } from "./system-napps/ui.js"
 import type { LinkAction } from "./share-link.js"
 
 export interface ShareWindow {
@@ -120,9 +120,7 @@ export function openShareDialog(opts: {
           const actionHead = document.createElement("label")
           actionHead.className = "share-action-head"
           const tick = check({ checked: a.payload != null && w.shareable })
-          const nameEl = document.createElement("span")
-          nameEl.className = "share-action-name"
-          nameEl.textContent = a.name
+          const nameEl = badge(a.name, { class: "share-action-name" })
           actionHead.append(tick, nameEl)
           row.appendChild(actionHead)
           let field: HTMLElement | null = null
