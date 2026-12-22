@@ -2767,10 +2767,6 @@ body.popover-open .napp-body iframe {
 .handler-request-label {
   opacity: 0.6;
 }
-/* A timed default's countdown, over the rows. */
-.handler-timer {
-  opacity: 0.6;
-}
 
 .handler-payload {
   max-height: 12rem;

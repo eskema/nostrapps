@@ -114,9 +114,9 @@ export function buildHandlerBody(o: HandlerBodyOpts): HTMLElement {
 
 const TIMED_SECONDS = 5
 
-// The suggested row first and selected. Timed, a line counts down while the
-// picker shows, and the row is picked at zero; anything the user does in the
-// picker stops it.
+// The suggested row first, a badge after its name. Timed, the badge counts
+// down while the picker shows, and the row is picked at zero; anything the
+// user does in the picker stops it.
 function suggest(
   root: HTMLElement,
   rows: HTMLElement,
@@ -124,18 +124,16 @@ function suggest(
   timed: boolean
 ) {
   rows.prepend(s.el)
-  s.el.classList.add("active")
+  const mark = badge("suggested")
+  ;(s.el.querySelector(".sugg-main") ?? s.el).append(mark)
   if (!timed) return
-  const line = document.createElement("div")
-  line.className = "handler-timer"
-  root.insertBefore(line, rows)
   let left = TIMED_SECONDS
   let seen = false
-  const say = () => (line.textContent = `opening in ${left}s`)
+  const say = () => (mark.textContent = `opening in ${left}s`)
   say()
   const stop = () => {
     window.clearInterval(timer)
-    line.remove()
+    mark.textContent = "suggested"
   }
   const timer = window.setInterval(() => {
     // Counted only while it shows; gone after showing, it's over.
