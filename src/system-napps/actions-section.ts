@@ -1,19 +1,34 @@
 // Settings' actions, two folds: what's available, an action a row opening to
 // the napps that declare it, one of them to tick as its default (every caller
-// without a route of its own goes there); then, open, what the pickers were
-// told to remember, a caller a row opening to its routes, each to change (its
-// napp and window clicked: the same picker again) or forget. render() puts a
-// new set in place, rows and items added, gone or changed, the rest left as
-// it is, so an open row stays open.
+// without a route of its own goes there), how it goes there at its line's
+// end: forced, suggested or timed, and whether it reuses its window; then,
+// open, what the pickers were told to remember, a caller a row opening to its
+// routes, each to change (its napp and window clicked: the same picker again)
+// or forget. render() puts a new set in place, rows and items added, gone or
+// changed, the rest left as it is, so an open row stays open.
 import type { OpenCandidate } from "../handlers.js"
-import type { Route } from "../action-routes.js"
+import type { DefaultHow, DefaultMode, Route } from "../action-routes.js"
 import type { InstalledApp } from "../types.js"
 import { nappNameEl, nappNameText } from "../napp-name.js"
-import { badge, button, check, details, el, empty, item, itemList, row, rowList } from "./ui.js"
+import {
+  badge,
+  button,
+  check,
+  details,
+  el,
+  empty,
+  item,
+  itemList,
+  radios,
+  row,
+  rowList,
+  type Radios
+} from "./ui.js"
 
 export type Available = Array<[action: string, nappIds: string[]]>
 export type Defaults = Record<string, string>
 export type Routes = Record<string, Record<string, Route>>
+export type Hows = Record<string, DefaultHow>
 
 export interface ActionsSectionOpts {
   apps: { get(nappId: string): InstalledApp | undefined }
@@ -21,6 +36,7 @@ export interface ActionsSectionOpts {
   windows(): OpenCandidate[]
   currentSpaceId(): string
   setDefault(action: string, nappId: string | null): void
+  setHow(action: string, how: DefaultHow): void
   change(caller: string, action: string): void
   forget(caller: string, action?: string): void
   forgetAll(): void
@@ -31,6 +47,7 @@ interface ActionRow {
   dflt: HTMLElement
   apps: HTMLElement
   checks: Map<string, HTMLInputElement>
+  how: { el: HTMLElement; mode: Radios<DefaultMode>; reuse: HTMLInputElement }
 }
 
 interface CallerRow {
@@ -77,7 +94,23 @@ export function actionsSection(opts: ActionsSectionOpts) {
     const apps = el("div", "actions-apps")
     const r = row(actionRows, badge(action), dflt)
     r.append(apps)
-    return { el: r, dflt, apps, checks: new Map() }
+    return { el: r, dflt, apps, checks: new Map(), how: howControls(action) }
+  }
+
+  // Forced, suggested or timed, and reuse window, moved to the default's line.
+  function howControls(action: string): ActionRow["how"] {
+    const mode = radios<DefaultMode>({
+      name: `actions-mode-${action}`,
+      options: ["forced", "suggested", "timed"],
+      collapse: true,
+      onChange: m => opts.setHow(action, { mode: m, singleton: reuse.checked })
+    })
+    const reuseLabel = check({
+      label: "reuse window",
+      onChange: on => opts.setHow(action, { mode: mode.value ?? "forced", singleton: on })
+    })
+    const reuse = reuseLabel.querySelector("input") as HTMLInputElement
+    return { el: el("div", "actions-how", mode, reuseLabel), mode, reuse }
   }
 
   function callerRow(caller: string): CallerRow {
@@ -128,7 +161,7 @@ export function actionsSection(opts: ActionsSectionOpts) {
     return item({ label, title: `${action} from ${caller}` }, forget)
   }
 
-  function render(avail: Available, defaults: Defaults, routes: Routes) {
+  function render(avail: Available, defaults: Defaults, routes: Routes, hows: Hows) {
     const byAction = new Map(avail)
     summary.textContent = `actions (${avail.length})`
     availableSummary.textContent = `available (${avail.length})`
@@ -162,7 +195,7 @@ export function actionsSection(opts: ActionsSectionOpts) {
       }
       for (const [id, c] of r.checks)
         if (!ids.includes(id)) {
-          c.closest("label")?.remove()
+          c.closest(".actions-app")?.remove()
           r.checks.delete(id)
         }
       for (const id of ids) {
@@ -175,10 +208,18 @@ export function actionsSection(opts: ActionsSectionOpts) {
           l.querySelector(".ui-check-text")!.replaceChildren(nappNameEl(id))
           c = l.querySelector("input") as HTMLInputElement
           r.checks.set(id, c)
-          r.apps.append(l)
+          r.apps.append(el("div", "actions-app", l))
         }
         c.checked = own === id
       }
+      // How, on its own default's line. One from view stays with view.
+      const how = own ? hows[action] : undefined
+      const line = own ? r.checks.get(own)?.closest(".actions-app") : null
+      if (how && line) {
+        if (r.how.el.parentElement !== line) line.append(r.how.el)
+        if (r.how.mode.value !== how.mode) r.how.mode.value = how.mode
+        r.how.reuse.checked = how.singleton
+      } else r.how.el.remove()
     }
 
     const ids = Object.keys(routes)

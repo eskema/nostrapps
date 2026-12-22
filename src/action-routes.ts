@@ -140,6 +140,13 @@ function writeHow(action: string, how: DefaultHow | null) {
   writeJSON(MODES_KEY, all)
 }
 
+// A default's mode and singleton, its napp kept.
+export function setHow(action: string, how: DefaultHow) {
+  if (!(action in readDefaults())) return
+  writeHow(action, how)
+  notify()
+}
+
 export function listDefaults(): Defaults {
   return readDefaults()
 }

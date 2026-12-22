@@ -2801,6 +2801,21 @@ body.popover-open .napp-body iframe {
   gap: var(--space-xs);
   padding: var(--space-s) 0;
 }
+/* A napp that declares the action; the default's line ends with how it
+   goes there, like a grant row's ask box. */
+.actions-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-s);
+}
+.actions-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-xs) var(--space-s);
+}
 
 /* A remembered route: the action, →, its napp and window, the link that
    changes it. Short of room the napp's name is cut, not the whole link. */

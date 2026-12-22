@@ -105,7 +105,9 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
     apps: { get: nappId => ctx.apps.get(nappId) },
     windows: () => allOpenWindows(),
     currentSpaceId: getCurrentSpaceId,
-    setDefault: (action, nappId) => routes.setDefault(action, nappId),
+    // Another napp keeps the action's mode.
+    setDefault: (action, nappId) => routes.setDefault(action, nappId, routes.howOf(action)),
+    setHow: (action, how) => routes.setHow(action, how),
     change: (caller, action) => void ctx.changeRoute(caller, action),
     forget: (caller, action) => routes.forgetRoute(caller, action),
     forgetAll: () => routes.forgetAllRoutes()
@@ -182,7 +184,9 @@ export function mount(container: HTMLElement, ctx: SystemCtx, opts: { fit?(): vo
   }
 
   function renderActions() {
-    actions.render(handlers.snapshotActionMap(), routes.listDefaults(), routes.listRoutes())
+    const defaults = routes.listDefaults()
+    const hows = Object.fromEntries(Object.keys(defaults).map(a => [a, routes.howOf(a)]))
+    actions.render(handlers.snapshotActionMap(), defaults, routes.listRoutes(), hows)
   }
 
   // Every installed napp, with what its install screen granted, by the rows'
