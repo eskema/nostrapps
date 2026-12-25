@@ -2675,6 +2675,72 @@ body.popover-open .napp-body iframe {
   display: none;
 }
 
+/* App sets (app-sets.ts): a row of cards over the list, scrolling sideways, the
+   next one peeking in. Contained, or its width would be the pane's. */
+.apps-sets {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(16rem, 80%);
+  justify-content: start;
+  gap: var(--space-s);
+  padding: var(--space-s) 0 var(--space-l);
+  contain: inline-size;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.apps-sets[hidden],
+.apps-set[hidden] {
+  display: none;
+}
+
+.apps-set {
+  display: grid;
+  grid-template-areas:
+    "icon"
+    "title"
+    "author"
+    "holds";
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  padding: var(--space-l);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-l);
+  cursor: pointer;
+}
+
+.apps-set:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.apps-set-holds {
+  grid-area: holds;
+  opacity: 0.6;
+}
+
+/* Each over the one before: a plate has to cover what's under it, and is cut
+   out of it by a line of the surface. */
+.apps-set-icons {
+  grid-area: icon;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc(var(--app-icon-m) * 0.75);
+  justify-content: start;
+}
+
+.apps-detail-overlay .apps-set-icons {
+  grid-auto-columns: calc(var(--app-icon-l) * 0.75);
+}
+
+.apps-set-icons > .ui-app-icon {
+  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.apps-set-status {
+  margin: 0;
+}
+
 /* Appearance from .ui-input. */
 .apps-search {
   min-width: 0;
@@ -3034,6 +3100,12 @@ body.popover-open .napp-body iframe {
 .backup-saved .config-detail.config-windows,
 .backup-saved .share-action > .config-detail {
   padding-left: 0;
+}
+/* On an app set's detail in Apps, a line between its spaces. */
+.apps-detail-overlay .share-action + .share-action:has(> .config-windows) {
+  margin-top: var(--space-xxs);
+  padding-top: var(--space-s);
+  border-top: 1px solid var(--rule);
 }
 .config-window {
   display: grid;

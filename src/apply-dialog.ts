@@ -1,21 +1,99 @@
-// Asked before an app set or a backup is applied: the apps it installs, named,
+// Applying an app set or a backup. Asked first: the apps it installs, named,
 // and a box for its configuration, which ticked lists what it changes here.
 // Only what differs from now, by the rules applyConfiguration goes by.
 import type { ConfigApp, Configuration } from "./configuration.js"
 import {
+  applyConfiguration,
   appsToGrant,
   findManifests,
   grantsOf,
+  justApps,
   nappIdOf,
-  relayAuthOf
+  nothingToKeep,
+  relayAuthOf,
+  saveCurrent,
+  type SavedConfig
 } from "./configuration-state.js"
 import * as routes from "./action-routes.js"
 import { openDialog } from "./dialog.js"
 import { nameEl } from "./napp-name.js"
 import * as persist from "./persistence.js"
-import { ROWLESS, getDecision, iconOf, listDecisions, signsUnasked } from "./permissions.js"
+import { ROWLESS, getDecision, listDecisions, signsUnasked } from "./permissions.js"
 import { automaticallyAuthOn, listRelayDecisions } from "./relay-auth.js"
+import { count, foundApp } from "./system-napps/config-contents.js"
 import { appIcon, button, check, details, el, notice, stack } from "./system-napps/ui.js"
+import type { SystemCtx } from "./types.js"
+
+const BEFORE_APPLY = "before apply"
+
+// The current setup is kept as the backup "before apply", handed to kept; then
+// the apps are installed, or the configuration put in place and the launcher
+// reloaded into it. say: how it goes, a line at a time.
+let applying = false
+export async function applyAsked(
+  ctx: SystemCtx,
+  c: Configuration,
+  ask: Omit<ApplyAsk, "theme"> & {
+    say: (text: string) => void
+    kept?: (saved: SavedConfig) => void
+  }
+) {
+  if (applying) return
+  const { say } = ask
+  const saving = !nothingToKeep()
+  const pick = await askApply(c, { kind: ask.kind, author: ask.author, theme: ctx.theme.get() })
+  if (!pick || applying) return
+  applying = true
+  try {
+    const all = pick === "all"
+    const applied = all ? c : justApps(c)
+    // The new apps' grants on one screen, before anything changes.
+    const toGrant = appsToGrant(applied)
+    if (toGrant.length && !(await ctx.grantApps(c.title || c.d || ask.kind, toGrant))) {
+      say("not applied")
+      return
+    }
+    if (saving) {
+      const saved = saveCurrent(BEFORE_APPLY, ctx.theme.get(), ctx.account.getPubkey() ?? undefined)
+      ask.kept?.(saved)
+    }
+    const { failed, finish } = await applyConfiguration(applied, {
+      install: (naddr, version) => ctx.install(naddr, { launch: false, version }),
+      updateTo: (naddr, version) => ctx.updateToVersion(naddr, version),
+      granted: new Set(toGrant.map(a => a.nappId)),
+      setTheme: choice => ctx.theme.set(choice),
+      onStep: say
+    })
+    if (failed.length) {
+      await openDialog<boolean>({
+        title: all ? "Applied, apart from" : "Installed, apart from",
+        body: stack(
+          el(
+            "p",
+            "",
+            `These apps couldn't be installed${all ? ", so their windows are left out" : ""}:`
+          ),
+          ...failed.map(f => el("p", "", `${f.name}: ${f.reason}`))
+        ),
+        actions: [
+          { label: all ? "reload" : "close", value: true, variant: "primary", autofocus: true }
+        ],
+        dismissValue: true
+      })
+    }
+    // Installed like any other app: nothing to reload into.
+    if (!all) {
+      say(`installed ${count(applied.apps.length - failed.length, "app")}`)
+      return
+    }
+    finish()
+    location.reload()
+  } catch (err: any) {
+    say(`apply failed: ${err?.message || err}`)
+  } finally {
+    applying = false
+  }
+}
 
 // Just its apps, or all of it.
 export type ApplyPick = "apps" | "all"
@@ -138,9 +216,8 @@ function appList(apps: ConfigApp[]): { el: HTMLElement; stop: () => void } {
     )
   const stop = findManifests(apps, (addr, manifest) => {
     const line = lines.get(addr)!
-    const tag = (key: string) => manifest.tags.find(t => t[0] === key)?.[1] ?? ""
-    line.name.querySelector("strong")!.textContent = tag("title") || tag("d")
-    const icon = iconOf({ nappId: nappIdOf(addr), icon: tag("icon"), event: manifest })
+    const { title, icon } = foundApp(manifest)
+    line.name.querySelector("strong")!.textContent = title
     line.icon.replaceWith(icon)
     line.icon = icon
   })
@@ -283,8 +360,4 @@ function changeRow({ name, note }: Change): HTMLElement {
 function same(a: string[], b: string[]): boolean {
   const [x, y] = [new Set(a), new Set(b)]
   return x.size === y.size && [...x].every(v => y.has(v))
-}
-
-function count(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`
 }

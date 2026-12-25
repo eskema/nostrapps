@@ -801,14 +801,15 @@ export function justApps(c: Configuration): Configuration {
 
 // Some of its apps' manifests, each as it's found and again when a newer one
 // is: asked once of the relays the configuration names for it and the napp
-// relays. Returns what stops it.
+// relays, unless told where. Returns what stops it.
 export function findManifests(
   apps: ConfigApp[],
-  found: (addr: string, manifest: NostrEvent) => void
+  found: (addr: string, manifest: NostrEvent) => void,
+  where: (a: ConfigApp) => string[] = a => [...a.relays, ...NAPP_RELAYS]
 ): () => void {
   const byRelay = new Map<string, ConfigApp[]>()
   for (const a of apps) {
-    const urls = [...a.relays, ...NAPP_RELAYS].flatMap(r => {
+    const urls = where(a).flatMap(r => {
       try {
         return normalizeURL(r)
       } catch {

@@ -2,7 +2,7 @@ import { openDialog, type DialogAction } from "./dialog.js"
 import { nappByline, nappName, nappNameEl, type NappName } from "./napp-name.js"
 import { getInstalledApp, getPolicy, setPolicy } from "./persistence.js"
 import type { IconApp } from "./nsite/icon.js"
-import { appIcon, code, el, overline, type AppIcon } from "./system-napps/ui.js"
+import { appIcon, code, el, overline, type AppIcon, type AppIconSize } from "./system-napps/ui.js"
 import type { NappPolicy } from "./types.js"
 
 const STORAGE_KEY = "nostrapps:permissions"
@@ -329,8 +329,12 @@ export function nappIcon(nappId: string): HTMLElement | undefined {
 // place, then the first of its sources that loads. none: when none does. Its
 // sources are looked up lazily: nsite/icon.ts reaches into the host, which
 // imports this.
-export function iconOf(app: IconApp, none: (icon: AppIcon) => void = () => {}): AppIcon {
-  const icon = appIcon({ size: "s", fade: true })
+export function iconOf(
+  app: IconApp,
+  none: (icon: AppIcon) => void = () => {},
+  size: AppIconSize = "s"
+): AppIcon {
+  const icon = appIcon({ size, fade: true })
   import("./nsite/icon.js")
     .then(m => m.installedIconSources(app))
     .then(srcs => {

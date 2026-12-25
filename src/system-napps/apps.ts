@@ -20,6 +20,9 @@ import { START_HEIGHT } from "../sandbox/napp-window.js"
 import { installedIconSources, nappletIconSrc, resolveCardIcon } from "../nsite/icon.js"
 import { detailField, renderAppCard, type AppCardOpts } from "./card.js"
 import { appFeedback } from "./app-feedback.js"
+import { appSets, setDetail, type AppSet } from "./app-sets.js"
+import { CONFIG_KIND } from "../configuration.js"
+import { nappIdOf } from "../configuration-state.js"
 import { dispatchAction } from "../handlers.js"
 import { currentSigner } from "../signers/index.js"
 import { SubCloser } from "@nostr/tools/abstract-pool"
@@ -202,6 +205,25 @@ export function mount(
   let pointer: Pointer | null = null
   const lookups = new Map<string, "looking" | "missing" | "notapp" | NostrEvent>()
 
+  // The relays' app sets, a row over the list.
+  const sets = appSets({
+    manifest: addr => {
+      const evt = manifests.get(nappIdOf(addr))
+      return evt && addr.startsWith(`${evt.kind}:`) ? evt : undefined
+    },
+    relays: () => enabledRelays(),
+    haystack: ({ event, config }) =>
+      buildHaystack({
+        title: config.title,
+        description: config.description,
+        id: config.d,
+        pubkey: event.pubkey,
+        categories: ["app set", ...config.apps.flatMap(a => [a.name ?? "", a.d])],
+        actions: []
+      }),
+    open: showSet
+  })
+
   const sections = tabs<"installed" | "discover">({
     segmented: true,
     class: "apps-tabs",
@@ -226,14 +248,18 @@ export function mount(
   // so the list underneath keeps its scroll position and built state. Structure:
   // images (if any) → the list-item card (rebuilt, non-clickable, actions live)
   // → remaining info → files <details> → reactions and comments.
-  let feedbackAbort: AbortController | null = null
+  let detailAbort: AbortController | null = null
   function closeDetail() {
-    feedbackAbort?.abort()
+    detailAbort?.abort()
     detailOverlay.hidden = true
     detailOverlay.replaceChildren()
     appsPanel.classList.remove("has-overlay")
   }
-  function showDetail(req: DetailReq) {
+  // The overlay emptied for another detail. The signal: it's closed, or gone
+  // to the next.
+  function newDetail(): AbortSignal {
+    detailAbort?.abort()
+    detailAbort = new AbortController()
     const back = button({
       label: "← back",
       variant: "ghost",
@@ -241,6 +267,25 @@ export function mount(
       onClick: closeDetail
     })
     detailOverlay.replaceChildren(back)
+    return detailAbort.signal
+  }
+  function raiseDetail() {
+    detailOverlay.hidden = false
+    detailOverlay.scrollTop = 0
+    appsPanel.classList.add("has-overlay")
+  }
+  function showSet(set: AppSet) {
+    const signal = newDetail()
+    const imgs = detailImages(set.event)
+    if (imgs) detailOverlay.append(imgs)
+    detailOverlay.append(
+      ...setDetail(ctx, set, sets.manifestOf, signal),
+      detailInfo({ event: set.event }, sets.sightings(set.addr), ctx)
+    )
+    raiseDetail()
+  }
+  function showDetail(req: DetailReq) {
+    const signal = newDetail()
     const imgs = detailImages(req.event)
     if (imgs) detailOverlay.appendChild(imgs)
     const card = req.buildCard()
@@ -275,20 +320,15 @@ export function mount(
     const folds = document.createElement("div")
     const files = detailFiles(req.event, ctx)
     if (files) folds.appendChild(files)
-    feedbackAbort?.abort()
-    feedbackAbort = new AbortController()
     const feedback =
-      req.event &&
-      appFeedback(req.event, [...(nappRelays.get(req.nappId)?.keys() || [])], feedbackAbort.signal)
+      req.event && appFeedback(req.event, [...(nappRelays.get(req.nappId)?.keys() || [])], signal)
     if (feedback) folds.appendChild(feedback)
     if (folds.childElementCount) detailOverlay.appendChild(folds)
     // The card lives in the overlay (not the list), so load its icon here too.
     loadCardIcons(detailOverlay, [
       { nappId: req.nappId, evt: req.event, app: ctx.apps.get(req.nappId) }
     ])
-    detailOverlay.hidden = false
-    detailOverlay.scrollTop = 0
-    appsPanel.classList.add("has-overlay")
+    raiseDetail()
   }
 
   // Both panes are built once and kept in the DOM; switching tabs just toggles
@@ -1096,7 +1136,7 @@ export function mount(
   // Add / update / remove the placeholder based on whether there are any cards
   // and whether any are visible under the current filter. Uses :not([hidden])
   // so it short-circuits instead of counting every card.
-  function refreshEmptyState() {
+  function refreshEmptyState(anySet: boolean) {
     if (!_listEl) return
     const hasAnyCard = !!_listEl.querySelector(".apps-card")
     const hasVisible = !!_listEl.querySelector(".apps-card:not([hidden])")
@@ -1111,7 +1151,7 @@ export function mount(
             ? "That event isn't an app."
             : !hasAnyCard
               ? "No napps found."
-              : hasVisible
+              : hasVisible || anySet
                 ? null
                 : actionFilter && !filter.trim()
                   ? `No napp here handles ${actionFilter}.`
@@ -1143,7 +1183,9 @@ export function mount(
       const actionOk = !actionFilter || actionRank(manifests.get(card.dataset.addr!)) >= 0
       card.hidden = !typeOk || !searchOk || !actionOk || !seenOnEnabled(card.dataset.addr)
     }
-    refreshEmptyState()
+    // Sets are neither a type nor what handles an action.
+    const setsOn = typeFilter === "all" && !pointer && !actionFilter
+    refreshEmptyState(sets.filter(setsOn ? needle : null))
   }
 
   // The list is reconciled against `manifests`, never rebuilt: a card is
@@ -1215,6 +1257,7 @@ export function mount(
     requestAnimationFrame(() => {
       flushScheduled = false
       flushPending() // discover list DOM (no-op until the tab is opened)
+      renderSets()
       applyFilter() // a new sighting on an enabled relay may unhide a card
       updateRelayCounts() // per-relay counts in the editor rows
       refreshInstalledUpdates() // installed tab's update badges
@@ -1224,6 +1267,15 @@ export function mount(
   function flushPending() {
     if (!_listEl || pending.length === 0) return
     renderList() // new arrivals get their cards, superseded versions their replacements
+  }
+
+  // Their icons come with the list's manifests; the ones that didn't are looked
+  // up once every relay has answered.
+  function renderSets() {
+    if (!_listEl) return
+    sets.render()
+    loadAuthorNames(sets.el, applyFilter)
+    if (enabledRelays().every(r => relayEose.has(r))) sets.find()
   }
 
   const enabledRelays = () => relays.filter(r => !disabled.has(r))
@@ -1346,13 +1398,18 @@ export function mount(
     delete purgatory.state[normalizeURL(url)]
     let closed = false
     let retry: ReturnType<typeof setTimeout> | undefined
-    const sub = pool.subscribeMany(
-      [url],
-      { kinds: DISCOVER_KINDS, limit: 400 },
+    const sub = pool.subscribeMap(
+      [
+        { url: normalizeURL(url), filter: { kinds: DISCOVER_KINDS, limit: 400 } },
+        { url: normalizeURL(url), filter: { kinds: [CONFIG_KIND], limit: 100 } }
+      ],
       {
         label: "napps",
         onevent(event: any) {
-          addManifest(event, [url])
+          if (event.kind === CONFIG_KIND) {
+            sets.add(event, url)
+            scheduleFlush()
+          } else addManifest(event, [url])
         },
         oneose() {
           relayEose.add(url)
@@ -1399,6 +1456,7 @@ export function mount(
     for (const url of [...subs.keys()]) closeRelaySub(url)
     manifests.clear()
     nappRelays.clear()
+    sets.clear()
     pending = []
     renderList()
     for (const url of enabledRelays()) openRelaySub(url)
@@ -1452,6 +1510,7 @@ export function mount(
       }
     }
     pending = pending.filter(e => manifests.get(computeNappId(e)) === e)
+    sets.forget(url)
     renderRelayRows()
     emitParams()
     renderList()
@@ -1507,7 +1566,7 @@ export function mount(
     _listEl = el("div", "apps-list")
     _actionBarEl = el("div", "apps-actionbar")
     paintActionBar()
-    discoverPane.replaceChildren(toolbar(searchEl, _actionBarEl), _listEl)
+    discoverPane.replaceChildren(toolbar(searchEl, _actionBarEl), sets.el, _listEl)
     discoverCards.clear()
 
     // System disclosure whose summary doubles as the status line (relays-napp
@@ -1519,7 +1578,7 @@ export function mount(
       summary: [_relaysTitleEl, _relaysStatusEl],
       class: "apps-relays"
     })
-    discoverPane.insertBefore(relaysPanel, _listEl)
+    discoverPane.insertBefore(relaysPanel, sets.el)
 
     _relayListEl = buildRelayList()
     renderRelayRows()
@@ -1559,6 +1618,7 @@ export function mount(
     // Paint whatever discovery has collected so far; streaming arrivals append
     // via flushPending. On the very first open the subscription starts right
     // after this (see switchTab), so there's nothing to paint yet.
+    renderSets()
     renderList()
     updateStatus()
     emitParams()
@@ -1593,7 +1653,8 @@ export function mount(
     unmount() {
       unsub()
       if (actionFilter) ctx.dropPendingAction?.()
-      feedbackAbort?.abort()
+      detailAbort?.abort()
+      sets.stop()
       for (const url of [...subs.keys()]) closeRelaySub(url)
     },
     // detail: a manifest event (a pasted address's), shown as its card's
@@ -1916,7 +1977,8 @@ const SEARCH_PLACEHOLDER = "Search name, author, description, id…"
 // npub; the author's display name is mixed in lazily (see loadAuthorNames) via
 // authorNameCache so apps are findable by author, not just key.
 const authorNameCache = new Map<string, string>()
-const authorNamesInFlight = new Set<string>()
+// The ones being looked up, each with the lists it goes in and how they filter.
+const authorNamesInFlight = new Map<string, Map<HTMLElement, () => void>>()
 
 function buildHaystack(o: {
   id: string | null
@@ -1978,7 +2040,7 @@ function appendSearch(card: HTMLElement, text: string) {
   card.dataset.search = `${cur}\n${text}`
 }
 
-// Resolve author display names for the cards in `listEl` and fold them into each
+// Resolve author display names for the cards (or sets) in `listEl` and fold them into each
 // card's data-search, then re-apply the active filter so a name typed before it
 // loaded still matches. Cached across renders; fresh cards already carry the name
 // via buildHaystack, so this only fills in cards built before the name arrived.
@@ -1986,13 +2048,13 @@ function loadAuthorNames(listEl: HTMLElement | null, refilter: () => void) {
   if (!listEl) return
   const pubkeys = new Set<string>()
   for (const card of listEl.querySelectorAll(
-    ".apps-card[data-author]"
+    ":scope > [data-author]"
   ) as NodeListOf<HTMLElement>) {
     pubkeys.add(card.dataset.author!)
   }
-  const cardsFor = (pk: string) =>
-    listEl.querySelectorAll(
-      `.apps-card[data-author="${CSS.escape(pk)}"]`
+  const cardsFor = (pk: string, list = listEl) =>
+    list.querySelectorAll(
+      `:scope > [data-author="${CSS.escape(pk)}"]`
     ) as NodeListOf<HTMLElement>
   for (const pk of pubkeys) {
     const cached = authorNameCache.get(pk)
@@ -2000,8 +2062,14 @@ function loadAuthorNames(listEl: HTMLElement | null, refilter: () => void) {
       for (const c of cardsFor(pk)) appendSearch(c, cached)
       continue
     }
-    if (cached === "" || authorNamesInFlight.has(pk)) continue // known-empty or loading
-    authorNamesInFlight.add(pk)
+    if (cached === "") continue // known-empty
+    const loading = authorNamesInFlight.get(pk)
+    if (loading) {
+      loading.set(listEl, refilter)
+      continue
+    }
+    const lists = new Map([[listEl, refilter]])
+    authorNamesInFlight.set(pk, lists)
     loadNostrUser(pk)
       .then(u => {
         authorNamesInFlight.delete(pk)
@@ -2012,8 +2080,10 @@ function loadAuthorNames(listEl: HTMLElement | null, refilter: () => void) {
           .toLowerCase()
         authorNameCache.set(pk, name)
         if (!name) return
-        for (const c of cardsFor(pk)) appendSearch(c, name)
-        refilter()
+        for (const [list, again] of lists) {
+          for (const c of cardsFor(pk, list)) appendSearch(c, name)
+          again()
+        }
       })
       .catch(() => authorNamesInFlight.delete(pk))
   }
@@ -2052,13 +2122,14 @@ function detailImages(event: any | null): HTMLElement | null {
 // Remaining info section: id, naddr, relays-seen-on, categories/hashtags, source.
 // Everything here is derived from the manifest event (the same event whether the
 // app was opened from Discover or Installed), so both tabs show identical info.
-// `id` is the only field without an event; the rest only render when present.
+// `id` is the only field without an event; the rest only render when present. An
+// app set's (app-sets.ts) has no id.
 // `sightings` (relay → newest created_at discovery saw there) marks relays
 // serving a stale version; without it the pool's record of this event is used.
 // Own napps with stale relays get a re-publish button; `onRepublished` lets
 // the relay editor refresh its stale badges afterwards.
 function detailInfo(
-  req: DetailReq,
+  req: { event: any | null; nappId?: string },
   sightings?: Map<string, number>,
   ctx?: SystemCtx,
   onRepublished?: () => void
@@ -2074,10 +2145,10 @@ function detailInfo(
       detailField("released", code(new Date(req.event.created_at * 1000).toLocaleDateString()))
     )
   }
-  idBlock.appendChild(detailField("id", code(req.nappId)))
+  if (req.nappId) idBlock.appendChild(detailField("id", code(req.nappId)))
   section.appendChild(idBlock)
 
-  const dflt = ctx?.apps.get(req.nappId)?.defaultAction
+  const dflt = req.nappId && ctx?.apps.get(req.nappId)?.defaultAction
   if (ctx && dflt) {
     const value = el("span", "", badge(dflt.name))
     if (dflt.payload) value.append(" ", code(dflt.payload))
@@ -2087,7 +2158,7 @@ function detailInfo(
         label: "clear",
         variant: "outline",
         onClick: () => {
-          ctx.apps.setDefaultAction(req.nappId, null)
+          ctx.apps.setDefaultAction(req.nappId!, null)
           field.remove()
         }
       })
