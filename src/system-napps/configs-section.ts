@@ -520,8 +520,8 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
       title: `Delete ${configurationOf(s)?.title || s.d || `this ${what}`}?`,
       body: paragraphs(
         s.event
-          ? ["It goes from here, and its relays are asked to delete it."]
-          : ["It goes from here. It was never published."]
+          ? [`This ${what} will be removed from this browser, and your write relays will be asked to delete it.`]
+          : [`This ${what} will be removed from this browser. It was never published.`]
       ),
       actions: [
         { label: "cancel", value: false, variant: "outline" },
