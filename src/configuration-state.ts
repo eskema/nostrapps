@@ -721,16 +721,10 @@ export function appsToGrant(
     .map(a => ({ a, nappId: nappIdOf(a.addr) }))
     .filter(({ nappId }) => !persist.getInstalledApp(nappId))
     .map(({ a, nappId }) => {
-      const domains = a.grants.filter(g => DOMAINS.has(g.capability) && g.decision !== "deny")
       const napplet = a.kind === 35129
       const permits = napplet ? napplets : napps
-      let current: NappPolicy | undefined
-      if (domains.length || a.grantVersion) {
-        current = {
-          domains: domains.map(g => g.capability),
-          ask: domains.filter(g => g.decision === "ask").map(g => g.capability)
-        }
-      } else if (permits.size) {
+      let current = grantsOf(a).policy
+      if (!current && permits.size) {
         const defaults = persist.getInstallDefaults(napplet)
         const on = new Set([...DOMAINS].filter(d => !defaults.off.includes(d)))
         const ask = new Set(defaults.ask)
@@ -744,6 +738,112 @@ export function appsToGrant(
       }
       return { nappId, naddr: appNaddr(a), version: a.id, ...(current ? { current } : {}) }
     })
+}
+
+// What the configuration grants an app itself: a policy, and methods decided on
+// their own. Either undefined: it doesn't say, and what's here stays.
+export function grantsOf(a: ConfigApp): { policy?: NappPolicy; methods?: ConfigApp["grants"] } {
+  const domains = a.grants.filter(g => DOMAINS.has(g.capability) && g.decision !== "deny")
+  const methods = a.grants.filter(g => !DOMAINS.has(g.capability))
+  return {
+    ...(domains.length || a.grantVersion
+      ? {
+          policy: {
+            domains: domains.map(g => g.capability),
+            ask: domains.filter(g => g.decision === "ask").map(g => g.capability)
+          }
+        }
+      : {}),
+    ...(methods.length || a.grantVersion ? { methods } : {})
+  }
+}
+
+// One switch here for reads and writes, and one decision per relay: the
+// stricter of the two scopes. The switch, under "", off is asking: there's no
+// deny. A relay that's no url is skipped.
+export function relayAuthOf(c: Configuration): Map<string, Decision> {
+  const out = new Map<string, Decision>()
+  for (const r of c.relayAuth) {
+    let key = ""
+    try {
+      if (r.relay) key = normalizeURL(r.relay)
+    } catch {
+      continue
+    }
+    const had = out.get(key)
+    if (!had || STRICT[r.decision] > STRICT[had]) out.set(key, r.decision)
+  }
+  return out
+}
+
+// Just its apps, the ones not here yet: no spaces, actions, permissions or
+// settings of its own.
+export function justApps(c: Configuration): Configuration {
+  return {
+    ...emptyConfiguration(c.d, c.title),
+    apps: c.apps
+      .filter(a => !persist.getInstalledApp(nappIdOf(a.addr)))
+      .map(({ addr, kind, pubkey, d, relays, private: priv, id, name }) => ({
+        addr,
+        kind,
+        pubkey,
+        d,
+        relays,
+        private: priv,
+        id,
+        name,
+        grants: [],
+        handlers: [],
+        config: []
+      }))
+  }
+}
+
+// Some of its apps' manifests, each as it's found and again when a newer one
+// is: asked once of the relays the configuration names for it and the napp
+// relays. Returns what stops it.
+export function findManifests(
+  apps: ConfigApp[],
+  found: (addr: string, manifest: NostrEvent) => void
+): () => void {
+  const byRelay = new Map<string, ConfigApp[]>()
+  for (const a of apps) {
+    const urls = [...a.relays, ...NAPP_RELAYS].flatMap(r => {
+      try {
+        return normalizeURL(r)
+      } catch {
+        return []
+      }
+    })
+    for (const url of new Set(urls)) byRelay.set(url, [...(byRelay.get(url) ?? []), a])
+  }
+  if (!byRelay.size) return () => {}
+  const wanted = new Set(apps.map(a => a.addr))
+  const newest = new Map<string, number>()
+  const stop = new AbortController()
+  pool.subscribeMap(
+    [...byRelay].map(([url, list]) => ({
+      url,
+      filter: {
+        kinds: [...new Set(list.map(a => a.kind))],
+        authors: [...new Set(list.map(a => a.pubkey))],
+        "#d": [...new Set(list.map(a => a.d))]
+      }
+    })),
+    {
+      label: "configuration-apps",
+      maxWait: 4000,
+      abort: stop.signal,
+      onevent(e) {
+        const addr = `${e.kind}:${e.pubkey}:${e.tags.find(t => t[0] === "d")?.[1] ?? ""}`
+        if (!wanted.has(addr) || (newest.get(addr) ?? -1) >= e.created_at) return
+        newest.set(addr, e.created_at)
+        found(addr, e)
+      },
+      oneose: () => stop.abort()
+    }
+  )
+  return () => stop.abort()
 }
 
 // The permissions that name a domain here. image-link names none.
@@ -782,15 +882,7 @@ export async function applyConfiguration(
   const failed: Array<{ name: string; reason: string }> = []
 
   if (c.theme) io.setTheme(c.theme.value === "system" ? "auto" : c.theme.value)
-  // One switch here for reads and writes, and one decision per relay: the
-  // stricter of the two scopes. The switch off is asking: there's no deny.
-  const auth = new Map<string, Decision>()
-  for (const r of c.relayAuth) {
-    const key = r.relay ?? ""
-    const had = auth.get(key)
-    if (!had || STRICT[r.decision] > STRICT[had]) auth.set(key, r.decision)
-  }
-  for (const [relay, decision] of auth) {
+  for (const [relay, decision] of relayAuthOf(c)) {
     if (!relay) setAutomaticallyAuth(decision === "allow")
     else if (decision === "ask") forgetRelayDecision(relay)
     else rememberRelayDecision(relay, decision === "allow")
@@ -803,19 +895,10 @@ export async function applyConfiguration(
   for (const [i, a] of c.apps.entries()) {
     const nappId = nappIdOf(a.addr)
     const name = a.name || a.d || "app"
-    const domains = a.grants.filter(g => DOMAINS.has(g.capability) && g.decision !== "deny")
+    const { policy, methods } = grantsOf(a)
     // The grant first: an install that finds one stored skips its permission
     // screen.
-    if ((domains.length || a.grantVersion) && !io.granted?.has(nappId)) {
-      persist.setPolicy(
-        nappId,
-        {
-          domains: domains.map(g => g.capability),
-          ask: domains.filter(g => g.decision === "ask").map(g => g.capability)
-        },
-        a.grantVersion ?? persist.POLICY_VERSION
-      )
-    }
+    if (policy && !io.granted?.has(nappId)) persist.setPolicy(nappId, policy, a.grantVersion)
     if (!persist.getInstalledApp(nappId)) {
       io.onStep?.(`installing ${name} (${i + 1}/${c.apps.length})…`)
       try {
@@ -834,8 +917,7 @@ export async function applyConfiguration(
       }
     }
     ids.set(a.addr, nappId)
-    const methods = a.grants.filter(g => !DOMAINS.has(g.capability))
-    if (a.grantVersion != null || methods.length) {
+    if (methods) {
       clearDecisions(nappId)
       for (const g of methods) setDecision(nappId, g.capability, g.decision)
     }

@@ -1098,6 +1098,54 @@ body.popover-open .napp-body iframe {
   padding: 0;
 }
 
+/* What applying an app set or a backup puts in (apply-dialog.ts): the apps, a
+   box for the configuration, what that changes. One width, whatever is shown
+   or lands in it. */
+.apply-ask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-m);
+  width: min(25rem, 100vw - 2 * (var(--space-l) + var(--space-xl)));
+}
+/* The rest of the apps: "+ 3 more", a line of the list like the others. */
+.apply-more,
+.apply-more[open] {
+  border-top: 0;
+  padding-bottom: 0;
+}
+.apply-more > summary {
+  display: block;
+  padding: 0;
+}
+.apply-more[open] > summary {
+  padding-bottom: var(--space-s);
+}
+.apply-more > summary::before {
+  content: "+ ";
+}
+.apply-more[open] > summary::before {
+  content: "– ";
+}
+.apply-more > summary::after,
+.apply-more[open] > summary::after {
+  content: none;
+}
+/* The apps end at a rule, the configuration under it. */
+.apply-ask > .ui-check-label {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-m);
+}
+/* Under its box's text, past the tick. */
+.apply-ask > .ui-check-label + .share-actions {
+  padding-left: calc(1rem + var(--space-s));
+}
+.apply-ask > p + .share-actions {
+  padding-left: 0;
+}
+.apply-ask .share-action-head {
+  align-items: baseline;
+}
+
 /* ─── Permission prompt (requireApproval in permissions.ts) ─────────────
    Who asks, then what, a size up with the verb in the title's voice; what it
    is about under that. Wider than other dialogs, for the event JSON. */
@@ -1584,6 +1632,7 @@ body.popover-open .napp-body iframe {
 }
 /* The grids above would beat the UA [hidden] rule. */
 .share-action[hidden],
+.share-actions[hidden],
 .napp-perms-app[hidden] {
   display: none;
 }

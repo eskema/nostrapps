@@ -34,6 +34,7 @@ import {
   addrFor,
   bundleId,
   forgetSaved,
+  justApps,
   nothingToKeep,
   saveCurrent,
   buildConfiguration,
@@ -54,6 +55,7 @@ import {
   type Selection
 } from "../configuration-state.js"
 import { encodePayload } from "../share-link.js"
+import { askApply } from "../apply-dialog.js"
 import { openDialog } from "../dialog.js"
 import {
   nameEl,
@@ -745,8 +747,6 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     return nameEl(petname || d.join(":"), pubkey)
   }
 
-  // Confirmed first; the current setup kept as the backup "before apply"; then
-  // the configuration put in place and the launcher reloaded into it.
   // Its configuration, a backup decrypted first.
   async function opened(l: Line): Promise<Configuration | null> {
     const pubkey = ctx.account.getPubkey()
@@ -829,52 +829,62 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     create.scrollIntoView({ block: "start" })
   }
 
+  // Asked first: just its apps, or all of it. The current setup kept as the
+  // backup "before apply"; then the apps installed, or the configuration put in
+  // place and the launcher reloaded into it.
   let applying = false
   async function apply(l: Line) {
     if (applying) return
     const c = await opened(l)
     if (!c) return
     const saving = !nothingToKeep()
-    const ok = await openDialog<boolean>({
-      title: `${c.title || c.d || "backup"} ${l.saved.kind === BACKUP_KIND ? "backup" : "app set"}`,
-      body: applySummary(c),
-      actions: [
-        { label: "cancel", value: false, variant: "outline" },
-        { label: "apply", value: true, variant: "primary", autofocus: true }
-      ],
-      dismissValue: false
+    const pick = await askApply(c, {
+      kind: l.saved.kind === BACKUP_KIND ? "backup" : "app set",
+      theme: ctx.theme.get()
     })
-    if (!ok) return
+    if (!pick || applying) return
     applying = true
+    const applied = pick === "apps" ? justApps(c) : c
     const say = (text: string) => {
       l.status.textContent = text
     }
     // The new apps' grants on one screen, before anything changes.
-    const toGrant = appsToGrant(c)
+    const toGrant = appsToGrant(applied)
     if (toGrant.length && !(await ctx.grantApps(c.title || c.d || "backup", toGrant))) {
       applying = false
       say("not applied")
       return
     }
     try {
-      if (saving) saveCurrent(BEFORE_APPLY, ctx.theme.get(), ctx.account.getPubkey() ?? undefined)
-      const { failed, finish } = await applyConfiguration(c, {
+      if (saving) {
+        put(saveCurrent(BEFORE_APPLY, ctx.theme.get(), ctx.account.getPubkey() ?? undefined))
+      }
+      const { failed, finish } = await applyConfiguration(applied, {
         install: (naddr, version) => ctx.install(naddr, { launch: false, version }),
         updateTo: (naddr, version) => ctx.updateToVersion(naddr, version),
         granted: new Set(toGrant.map(a => a.nappId)),
         setTheme: choice => ctx.theme.set(choice),
         onStep: say
       })
+      const all = pick === "all"
       if (failed.length) {
         await openDialog<boolean>({
-          title: "Applied, apart from",
+          title: all ? "Applied, apart from" : "Installed, apart from",
           body: paragraphs([
-            "These apps couldn't be installed, so their windows are left out:",
+            `These apps couldn't be installed${all ? ", so their windows are left out" : ""}:`,
             ...failed.map(f => `${f.name}: ${f.reason}`)
           ]),
-          actions: [{ label: "reload", value: true, variant: "primary", autofocus: true }],
+          actions: [
+            { label: all ? "reload" : "close", value: true, variant: "primary", autofocus: true }
+          ],
           dismissValue: true
         })
+      }
+      // Installed like any other app: nothing to reload into.
+      if (!all) {
+        applying = false
+        say(`installed ${count(applied.apps.length - failed.length, "app")}`)
+        return
       }
       finish()
       location.reload()
@@ -882,30 +892,6 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
       say(`apply failed: ${err?.message || err}`)
       applying = false
     }
-  }
-
-  function applySummary(c: Configuration): HTMLElement {
-    const lines: string[] = []
-    const missing = c.apps.filter(a => !ctx.isInstalled(nappIdOf(a.addr)))
-    const counts = (["nsite", "napp", "napplet"] as const)
-      .map(t => [t, missing.filter(a => persist.classifyEvent(a.kind) === t).length] as const)
-      .filter(([, k]) => k > 0)
-      .map(([t, k]) => plural(k, t))
-    if (counts.length) {
-      lines.push(
-        `Installs ${counts.length > 1 ? `${counts.slice(0, -1).join(", ")} and ${counts.at(-1)}` : counts[0]}.`
-      )
-    }
-    const here = new Set(persist.listSpaces().map(s => s.id))
-    const names = (bs: Configuration["bundles"]) => bs.map(b => b.name).join(", ")
-    const added = c.bundles.filter(b => !here.has(b.id))
-    const replaced = c.bundles.filter(b => here.has(b.id))
-    const adds = added.length ? `adds ${plural(added.length, "space")}` : ""
-    const replaces = replaced.length ? `replaces ${names(replaced)}` : ""
-    const spaces = [adds, replaces].filter(Boolean).join(" and ")
-    if (spaces) lines.push(`${spaces[0].toUpperCase()}${spaces.slice(1)}.`)
-    if (c.storage.length) lines.push("Writes napplet data.")
-    return paragraphs(lines)
   }
 
   function view(event: NostrEvent) {
@@ -1545,10 +1531,6 @@ function count(n: number, word: string): string {
 }
 
 const BEFORE_APPLY = "before apply"
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`
-}
 
 function paragraphs(lines: string[]): HTMLElement {
   return el("div", "", ...lines.map(t => el("p", "", t)))

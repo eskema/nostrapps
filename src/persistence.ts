@@ -950,15 +950,19 @@ function normalize(nappId: string, domains: string[], ask: unknown): NappPolicy 
 
 export function getPolicy(nappId: string): NappPolicy {
   const p = readPolicies()[nappId]
-  const napplet = nappId.startsWith("napplet~")
   if (!p || typeof p !== "object") {
     // No record at all: an install that predates the policy system. It ran
     // unrestricted then, so legacy nsites/napps keep what they had. Napplets
     // are born under the policy system: absent means locked.
-    return napplet
+    return nappId.startsWith("napplet~")
       ? { domains: [] }
       : { domains: ["identity", ...IDENTITY_ROWS, "link"], ask: ["decrypt"] }
   }
+  return fromRecord(nappId, p)
+}
+
+function fromRecord(nappId: string, p: any): NappPolicy {
+  const napplet = nappId.startsWith("napplet~")
   const domains = expandGrants(p.domains).filter(d => d !== "network")
   const ask: string[] = Array.isArray(p.ask) ? [...p.ask] : []
   const v = p.v ?? 0
@@ -980,8 +984,18 @@ export function getPolicy(nappId: string): NappPolicy {
 export function setPolicy(nappId: string, policy: NappPolicy, v = POLICY_VERSION) {
   if (!nappId) return
   const all = readPolicies()
-  all[nappId] = { ...normalize(nappId, expandGrants(policy.domains), policy.ask), v }
+  all[nappId] = toRecord(nappId, policy, v)
   writeJson(POLICY_KEY, all)
+}
+
+const toRecord = (nappId: string, policy: NappPolicy, v: number) => ({
+  ...normalize(nappId, expandGrants(policy.domains), policy.ask),
+  v
+})
+
+// What getPolicy would say after setPolicy, nothing stored.
+export function policyAs(nappId: string, policy: NappPolicy, v = POLICY_VERSION): NappPolicy {
+  return fromRecord(nappId, toRecord(nappId, policy, v))
 }
 
 // The record written into the napp's /__policy__ for its service worker: the

@@ -1,7 +1,9 @@
 import { openDialog, type DialogAction } from "./dialog.js"
 import { nappByline, nappName, nappNameEl, type NappName } from "./napp-name.js"
 import { getInstalledApp, getPolicy, setPolicy } from "./persistence.js"
-import { appIcon, code, el, overline } from "./system-napps/ui.js"
+import type { IconApp } from "./nsite/icon.js"
+import { appIcon, code, el, overline, type AppIcon } from "./system-napps/ui.js"
+import type { NappPolicy } from "./types.js"
 
 const STORAGE_KEY = "nostrapps:permissions"
 
@@ -79,6 +81,17 @@ const GATED_METHODS = new Set([
 
 export function isGated(method: string) {
   return GATED_METHODS.has(method)
+}
+
+// The gated methods with no row: files and the clipboard.
+export const ROWLESS = new Set([...GATED_METHODS].filter(m => !(m in ROW_OF)))
+
+// Whether a policy lets its app sign without asking: write for napps, the
+// domains that publish for napplets.
+export function signsUnasked(p: NappPolicy): boolean {
+  return ["write", "relay", "outbox", "common"].some(
+    row => p.domains.includes(row) && !p.ask?.includes(row)
+  )
 }
 
 function readAll() {
@@ -306,12 +319,17 @@ const VERBS: Record<string, string> = {
   "common.report": "report"
 }
 
-// The napp's icon before its name: a plate holding the place, then the first
-// of its sources that loads. None loading, it drops out. Its sources are
-// looked up lazily: nsite/icon.ts reaches into the host, which imports this.
+// The napp's icon before its name. None loading, it drops out.
 export function nappIcon(nappId: string): HTMLElement | undefined {
   const app = getInstalledApp(nappId)
-  if (!app) return undefined
+  return app && iconOf(app, icon => icon.remove())
+}
+
+// An app's icon, installed or known by its manifest: a plate holding the
+// place, then the first of its sources that loads. none: when none does. Its
+// sources are looked up lazily: nsite/icon.ts reaches into the host, which
+// imports this.
+export function iconOf(app: IconApp, none: (icon: AppIcon) => void = () => {}): AppIcon {
   const icon = appIcon({ size: "s", fade: true })
   import("./nsite/icon.js")
     .then(m => m.installedIconSources(app))
@@ -326,13 +344,13 @@ export function nappIcon(nappId: string): HTMLElement | undefined {
         if (i < srcs.length) {
           icon.img.src = srcs[i++]
           if (i < srcs.length) wait = window.setTimeout(next, 4000)
-        } else icon.remove()
+        } else none(icon)
       }
       icon.img.addEventListener("error", next)
       icon.img.addEventListener("load", () => window.clearTimeout(wait))
       next()
     })
-    .catch(() => icon.remove())
+    .catch(() => none(icon))
   return icon
 }
 

@@ -167,7 +167,8 @@ export function resolveCardIcon(evt: any): {
 // apps: the file off the picked folder, or the dev server. A local/temp app's
 // files only exist in its origin's IDB, so those show nothing unless the icon
 // is a data:/http(s): URL.
-export async function installedIconSources(app: InstalledApp): Promise<string[]> {
+export type IconApp = Pick<InstalledApp, "nappId" | "icon" | "event">
+export async function installedIconSources(app: IconApp): Promise<string[]> {
   if (app.event && isNappletKind(app.event.kind)) {
     const src = await nappletIconSrc(app.event)
     return src ? [src] : []
