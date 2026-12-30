@@ -11,9 +11,9 @@ import { iconOf } from "../permissions.js"
 import * as persist from "../persistence.js"
 import type { SystemCtx } from "../types.js"
 import { contentsOf, count, foundApp, setBanner } from "./config-contents.js"
-import { appIcon, author, badge, button, el, type AppIconSize } from "./ui.js"
+import { appIcon, author, badge, button, el } from "./ui.js"
 
-// Its icons, on the card and on its detail.
+// Its icons, on the card.
 const ICONS = 5
 
 export interface AppSet {
@@ -73,7 +73,7 @@ export function appSets(o: AppSetsOpts) {
       .sort((a, b) => b.event.created_at - a.event.created_at)
     sorted.forEach((s, i) => {
       if (!s.card) {
-        s.icons = iconsOf(s.config, "m")
+        s.icons = iconsOf(s.config)
         s.card = card(s, s.icons.el, () => o.open(s))
         s.card.dataset.search = o.haystack(s)
       }
@@ -213,12 +213,12 @@ interface Icons {
   land: (addr: string, manifest: NostrEvent) => void
   missing: () => ConfigApp[]
 }
-function iconsOf(c: Configuration, size: AppIconSize): Icons {
+function iconsOf(c: Configuration): Icons {
   const box = el("div", "apps-set-icons")
   const waiting = new Map<string, { app: ConfigApp; plate: HTMLElement }>()
   for (const app of c.apps.slice(0, ICONS)) {
     const here = persist.getInstalledApp(nappIdOf(app.addr))
-    const plate = here ? iconOf(here, undefined, size) : appIcon({ size })
+    const plate = here ? iconOf(here, undefined, "m") : appIcon({ size: "m" })
     if (!here) waiting.set(app.addr, { app, plate })
     box.append(plate)
   }
@@ -228,7 +228,7 @@ function iconsOf(c: Configuration, size: AppIconSize): Icons {
       const w = waiting.get(addr)
       if (!w) return
       waiting.delete(addr)
-      w.plate.replaceWith(foundApp(manifest, size).icon)
+      w.plate.replaceWith(foundApp(manifest, "m").icon)
     },
     missing: () => [...waiting.values()].map(w => w.app)
   }
@@ -237,10 +237,12 @@ function iconsOf(c: Configuration, size: AppIconSize): Icons {
 // What a card opens to: its banner, the set as an app's detail shows an app,
 // with apply, then everything it holds. An app that isn't installed is drawn by
 // its manifest once there is one: known, or looked up where the set says it is.
+// open: an app of its list, clicked, by the newest manifest at hand.
 export function setDetail(
   ctx: SystemCtx,
   set: AppSet,
   known: (addr: string) => NostrEvent | undefined,
+  open: (manifest: NostrEvent) => void,
   signal: AbortSignal
 ): HTMLElement[] {
   const c = set.config
@@ -263,29 +265,30 @@ export function setDetail(
     apply.disabled = false
   })
 
-  const icons = iconsOf(c, "l")
   const head = el(
     "div",
-    "apps-card",
-    icons.el,
-    el("div", "apps-actions", apply),
+    "apps-card apps-set-head",
     el("h3", "ui-heading-xxl apps-title", nameOf(c)),
+    el("div", "apps-actions", apply),
     ...(c.description ? [el("p", "apps-description", c.description)] : []),
     byline(by)
   )
 
-  const holds = contentsOf(c, { counts: false, titles: true })
-  const land = (addr: string, manifest: NostrEvent) => {
-    icons.land(addr, manifest)
-    holds.land(addr, manifest)
-  }
+  const holds = contentsOf(c, {
+    counts: false,
+    titles: true,
+    open(addr, manifest) {
+      const listed = known(addr)
+      open(listed && listed.created_at > manifest.created_at ? listed : manifest)
+    }
+  })
   const unknown = holds.missing.filter(a => {
     const manifest = known(a.addr)
-    if (manifest) land(a.addr, manifest)
+    if (manifest) holds.land(a.addr, manifest)
     return !manifest
   })
   if (unknown.length) {
-    signal.addEventListener("abort", findManifests(unknown, land), { once: true })
+    signal.addEventListener("abort", findManifests(unknown, holds.land), { once: true })
   }
 
   return [setBanner(c.image), head, status, el("div", "napp-perms backup-body", ...holds.parts)]

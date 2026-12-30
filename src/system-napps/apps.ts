@@ -249,7 +249,15 @@ export function mount(
   // images (if any) → the list-item card (rebuilt, non-clickable, actions live)
   // → remaining info → files <details> → reactions and comments.
   let detailAbort: AbortController | null = null
+  // The set an app's detail was opened from, as it was left, its lookups still
+  // going: back returns to it.
+  let behind: { parts: ChildNode[]; scroll: number; abort: AbortController | null } | null = null
+  function dropBehind() {
+    behind?.abort?.abort()
+    behind = null
+  }
   function closeDetail() {
+    dropBehind()
     detailAbort?.abort()
     detailOverlay.hidden = true
     detailOverlay.replaceChildren()
@@ -258,16 +266,26 @@ export function mount(
   // The overlay emptied for another detail. The signal: it's closed, or gone
   // to the next.
   function newDetail(): AbortSignal {
+    dropBehind()
     detailAbort?.abort()
     detailAbort = new AbortController()
     const back = button({
       label: "← back",
       variant: "ghost",
       class: "apps-detail-back",
-      onClick: closeDetail
+      onClick: goBack
     })
     detailOverlay.replaceChildren(back)
     return detailAbort.signal
+  }
+  function goBack() {
+    if (!behind) return closeDetail()
+    const { parts, scroll, abort } = behind
+    behind = null
+    detailAbort?.abort()
+    detailAbort = abort
+    detailOverlay.replaceChildren(...parts)
+    detailOverlay.scrollTop = scroll
   }
   function raiseDetail() {
     detailOverlay.hidden = false
@@ -277,10 +295,25 @@ export function mount(
   function showSet(set: AppSet) {
     const signal = newDetail()
     detailOverlay.append(
-      ...setDetail(ctx, set, sets.manifestOf, signal),
+      ...setDetail(ctx, set, sets.manifestOf, showFromSet, signal),
       detailInfo({ event: set.event }, sets.sightings(set.addr), ctx)
     )
     raiseDetail()
+  }
+  // An app of the set that's open.
+  function showFromSet(event: NostrEvent) {
+    const from = {
+      parts: [...detailOverlay.childNodes],
+      scroll: detailOverlay.scrollTop,
+      abort: detailAbort
+    }
+    detailAbort = null
+    showDetail({
+      buildCard: () => renderCard(event, ctx, enabledRelays()),
+      event,
+      nappId: computeNappId(event)
+    })
+    behind = from
   }
   function showDetail(req: DetailReq) {
     const signal = newDetail()
@@ -1651,6 +1684,7 @@ export function mount(
     unmount() {
       unsub()
       if (actionFilter) ctx.dropPendingAction?.()
+      dropBehind()
       detailAbort?.abort()
       sets.stop()
       for (const url of [...subs.keys()]) closeRelaySub(url)

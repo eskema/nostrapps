@@ -20,6 +20,7 @@ import {
   appIcon,
   author,
   badge,
+  button,
   code,
   codeBlock,
   details,
@@ -37,16 +38,22 @@ export const PERM_SETS: Array<{ set: PermSet; label: string }> = [
 // What a configuration holds, a part each: the apps with their actions, the
 // spaces with their windows, and the rest a line each. counts: a space says how
 // many windows it has. titles: an app that isn't installed goes by its
-// manifest's title once it's here, not the name it has in there.
+// manifest's title once it's here, not the name it has in there. open: the apps
+// listed are links, given the manifest; one with none here isn't.
 export type Contents = {
   parts: HTMLElement[]
   // Its apps that aren't installed, a plate each until land has the manifest.
   missing: ConfigApp[]
   land: (addr: string, manifest: NostrEvent) => void
 }
+export type ContentsOpts = {
+  counts?: boolean
+  titles?: boolean
+  open?: (addr: string, manifest: NostrEvent) => void
+}
 export function contentsOf(
   c: Configuration,
-  { counts = true, titles = false }: { counts?: boolean; titles?: boolean } = {}
+  { counts = true, titles = false, open }: ContentsOpts = {}
 ): Contents {
   const out: HTMLElement[] = []
   const installed = (addr: string) => !!persist.getInstalledApp(nappIdOf(addr))
@@ -61,6 +68,23 @@ export function contentsOf(
   const named = (addr: string) => c.apps.find(a => a.addr === addr)?.name
   const nameOf = (addr: string) => keep(addr, appNameOf(addr, named(addr)))
   const headOf = (addr: string) => keep(addr, appHeadOf(addr, named(addr)))
+  // The apps listed, and the manifest each one's link opens.
+  const heads = new Map<string, HTMLElement>()
+  const manifests = new Map<string, NostrEvent>()
+  const link = (addr: string, manifest?: NostrEvent | null) => {
+    const head = heads.get(addr)
+    if (!open || !head || !manifest) return
+    const linked = manifests.has(addr)
+    manifests.set(addr, manifest)
+    if (linked) return
+    const b = button({
+      variant: "link",
+      class: "config-app-open",
+      onClick: () => open(addr, manifests.get(addr)!)
+    })
+    head.replaceWith(b)
+    b.append(head)
+  }
   if (apps.length) {
     out.push(
       savedPart(
@@ -71,10 +95,13 @@ export function contentsOf(
             ...(a.action ? [actionItem(a.action)] : []),
             ...a.handlers.map(h => handlerItem(h.action, h.addr, () => nameOf(h.addr)))
           ])
-          return { name: headOf(a.addr), detail }
+          const head = headOf(a.addr)
+          heads.set(a.addr, head)
+          return { name: head, detail }
         })
       )
     )
+    for (const a of apps) link(a.addr, persist.getInstalledApp(nappIdOf(a.addr))?.event)
   }
   if (bundles.length) {
     out.push(
@@ -174,6 +201,7 @@ export function contentsOf(
         if (titles) line.querySelector("strong")!.textContent = title
         line.querySelector(":scope > .ui-app-icon")?.replaceWith(icon)
       }
+      link(addr, manifest)
     }
   }
 }

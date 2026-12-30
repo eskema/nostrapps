@@ -2769,8 +2769,15 @@ body.popover-open .napp-body iframe {
   margin-bottom: 0;
 }
 
-.apps-detail-overlay .apps-set-icons {
-  grid-auto-columns: calc(var(--app-icon-l) * 0.75);
+/* Under the banner, with no icon of its own: apply is beside the title. */
+.apps-detail-overlay .apps-set-head {
+  grid-template-areas:
+    "title actions"
+    "about about"
+    "author author";
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .apps-set-icons > .ui-app-icon {
@@ -3099,6 +3106,19 @@ body.popover-open .napp-body iframe {
 }
 .config-app > .napp-byline {
   display: inline-block;
+}
+/* The line as a link to the app: in its own type, lit, the name underlined on
+   hover, as a napp's is in settings' permissions. */
+.share-action-name > .config-app-open {
+  display: inline-block;
+  font: inherit;
+  text-align: start;
+}
+.share-action-name > .config-app-open:enabled {
+  opacity: 1;
+}
+.config-app-open:hover:enabled .config-app > strong {
+  text-decoration: underline;
 }
 /* A row's tick sits on its first line, not across the name and byline. */
 .config-form .share-action-head {
