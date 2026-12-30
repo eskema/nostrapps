@@ -276,8 +276,6 @@ export function mount(
   }
   function showSet(set: AppSet) {
     const signal = newDetail()
-    const imgs = detailImages(set.event)
-    if (imgs) detailOverlay.append(imgs)
     detailOverlay.append(
       ...setDetail(ctx, set, sets.manifestOf, signal),
       detailInfo({ event: set.event }, sets.sightings(set.addr), ctx)

@@ -10,8 +10,8 @@ import { dispatchAction } from "../handlers.js"
 import { iconOf } from "../permissions.js"
 import * as persist from "../persistence.js"
 import type { SystemCtx } from "../types.js"
-import { appHeadOf, appNameOf, contentsOf, count, foundApp } from "./config-contents.js"
-import { appIcon, author, button, el, type AppIconSize } from "./ui.js"
+import { contentsOf, count, foundApp, setBanner } from "./config-contents.js"
+import { appIcon, author, badge, button, el, type AppIconSize } from "./ui.js"
 
 // Its icons, on the card and on its detail.
 const ICONS = 5
@@ -164,19 +164,41 @@ function byline(pubkey: string): HTMLElement {
 
 const nameOf = (c: Configuration) => c.title || c.d || "app set"
 
+// What it carries, a word each: the apps, then its configuration.
+function holdsOf(c: Configuration): string[] {
+  const granted = c.apps.some(a => a.grants.length)
+  const permissions =
+    c.permissions.length || c.nappletPermissions.length || c.installDefaults.length
+  return [
+    count(c.apps.length, "app"),
+    ...(c.bundles.length ? [count(c.bundles.length, "space")] : []),
+    ...(c.handlers.length ? ["handlers"] : []),
+    ...(c.theme ? ["theme"] : []),
+    ...(granted || permissions ? ["permissions"] : []),
+    ...(c.relayAuth.length ? ["relays"] : []),
+    ...(c.storage.length ? ["napplet data"] : [])
+  ]
+}
+
+// Laid out as an app's card, its banner for the icon, and its apps' icons under
+// the description.
 function card(set: AppSet, icons: HTMLElement, open: () => void): HTMLElement {
-  const { apps, bundles } = set.config
-  const holds = [count(apps.length, "app")]
-  if (bundles.length) holds.push(count(bundles.length, "space"))
+  const { description, image } = set.config
   const title = el("h3", "ui-heading apps-title", nameOf(set.config))
   title.title = nameOf(set.config)
   const box = el(
     "div",
     "apps-set",
-    icons,
+    setBanner(image),
     title,
-    byline(set.event.pubkey),
-    el("span", "apps-set-holds", holds.join(" · "))
+    ...(description ? [el("p", "apps-description", description)] : []),
+    icons,
+    el(
+      "div",
+      "apps-handlers",
+      ...holdsOf(set.config).map(h => badge(h, { class: "apps-handler" }))
+    ),
+    byline(set.event.pubkey)
   )
   box.dataset.author = set.event.pubkey
   box.addEventListener("click", e => {
@@ -212,9 +234,9 @@ function iconsOf(c: Configuration, size: AppIconSize): Icons {
   }
 }
 
-// What a card opens to: the set as an app's detail shows an app, with apply,
-// then everything it holds. An app that isn't installed is drawn by its
-// manifest once there is one: known, or looked up where the set says it is.
+// What a card opens to: its banner, the set as an app's detail shows an app,
+// with apply, then everything it holds. An app that isn't installed is drawn by
+// its manifest once there is one: known, or looked up where the set says it is.
 export function setDetail(
   ctx: SystemCtx,
   set: AppSet,
@@ -252,30 +274,12 @@ export function setDetail(
     byline(by)
   )
 
-  // Where each app that isn't here is named.
-  const named = new Map<string, HTMLElement[]>()
-  const keep = (addr: string, line: HTMLElement) => {
-    if (!persist.getInstalledApp(nappIdOf(addr))) {
-      named.set(addr, [...(named.get(addr) ?? []), line])
-    }
-    return line
-  }
-  const draw = {
-    head: (addr: string, name?: string) =>
-      keep(addr, appHeadOf(addr, name, appIcon({ size: "s" }))),
-    name: (addr: string, name?: string) => keep(addr, appNameOf(addr, name))
-  }
-  const parts = contentsOf(c, draw, false)
+  const holds = contentsOf(c, { counts: false, titles: true })
   const land = (addr: string, manifest: NostrEvent) => {
     icons.land(addr, manifest)
-    for (const line of named.get(addr) ?? []) {
-      const { title, icon } = foundApp(manifest)
-      line.querySelector("strong")!.textContent = title
-      line.querySelector(":scope > .ui-app-icon")?.replaceWith(icon)
-    }
+    holds.land(addr, manifest)
   }
-  const unknown = c.apps.filter(a => {
-    if (persist.getInstalledApp(nappIdOf(a.addr))) return false
+  const unknown = holds.missing.filter(a => {
     const manifest = known(a.addr)
     if (manifest) land(a.addr, manifest)
     return !manifest
@@ -284,5 +288,5 @@ export function setDetail(
     signal.addEventListener("abort", findManifests(unknown, land), { once: true })
   }
 
-  return [head, status, el("div", "napp-perms backup-body", ...parts)]
+  return [setBanner(c.image), head, status, el("div", "napp-perms backup-body", ...holds.parts)]
 }

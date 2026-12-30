@@ -5,16 +5,19 @@ import type { NostrEvent } from "@nostr/tools"
 import {
   actionsOf,
   type ConfigAction,
+  type ConfigApp,
   type Configuration,
   type Decision
 } from "../configuration.js"
 import { nappIdOf } from "../configuration-state.js"
 import { capabilityRows, sectionHead } from "../napp-permissions.js"
+import { directIconSrc } from "../nsite/icon.js"
 import { nameEl, nappByline, nappName, nappNameEl, type NappName } from "../napp-name.js"
 import { ASKABLE, iconOf, nappIcon } from "../permissions.js"
 import * as persist from "../persistence.js"
 import { encodePayload } from "../share-link.js"
 import {
+  appIcon,
   author,
   badge,
   code,
@@ -32,24 +35,32 @@ export const PERM_SETS: Array<{ set: PermSet; label: string }> = [
   { set: "napplet", label: "napplets" }
 ]
 // What a configuration holds, a part each: the apps with their actions, the
-// spaces with their windows, and the rest a line each. draw: how an app is
-// drawn, by its address and the name it has in there. counts: a space says how
-// many windows it has.
-export type AppDraw = {
-  head: (addr: string, name?: string) => HTMLElement
-  name: (addr: string, name?: string) => HTMLElement
+// spaces with their windows, and the rest a line each. counts: a space says how
+// many windows it has. titles: an app that isn't installed goes by its
+// manifest's title once it's here, not the name it has in there.
+export type Contents = {
+  parts: HTMLElement[]
+  // Its apps that aren't installed, a plate each until land has the manifest.
+  missing: ConfigApp[]
+  land: (addr: string, manifest: NostrEvent) => void
 }
 export function contentsOf(
   c: Configuration,
-  draw: AppDraw = { head: appHeadOf, name: appNameOf },
-  counts = true
-): HTMLElement[] {
+  { counts = true, titles = false }: { counts?: boolean; titles?: boolean } = {}
+): Contents {
   const out: HTMLElement[] = []
+  const installed = (addr: string) => !!persist.getInstalledApp(nappIdOf(addr))
+  // Where each app that isn't installed is named.
+  const lines = new Map<string, HTMLElement[]>()
+  const keep = (addr: string, line: HTMLElement) => {
+    if (!installed(addr)) lines.set(addr, [...(lines.get(addr) ?? []), line])
+    return line
+  }
   const apps = c.apps
   const bundles = c.bundles
   const named = (addr: string) => c.apps.find(a => a.addr === addr)?.name
-  const nameOf = (addr: string) => draw.name(addr, named(addr))
-  const headOf = (addr: string) => draw.head(addr, named(addr))
+  const nameOf = (addr: string) => keep(addr, appNameOf(addr, named(addr)))
+  const headOf = (addr: string) => keep(addr, appHeadOf(addr, named(addr)))
   if (apps.length) {
     out.push(
       savedPart(
@@ -154,7 +165,17 @@ export function contentsOf(
       )
     )
   }
-  return out
+  return {
+    parts: out,
+    missing: apps.filter(a => !installed(a.addr)),
+    land(addr, manifest) {
+      for (const line of lines.get(addr) ?? []) {
+        const { title, icon } = foundApp(manifest)
+        if (titles) line.querySelector("strong")!.textContent = title
+        line.querySelector(":scope > .ui-app-icon")?.replaceWith(icon)
+      }
+    }
+  }
 }
 
 function savedPart(
@@ -189,12 +210,12 @@ function savedPart(
 }
 
 // The icon, then the name with "<type> from <author>" under it. An app not
-// installed here has the icon it's given, or none.
-export function appHeadOf(addr: string, petname?: string, icon?: HTMLElement): HTMLElement {
+// installed here has an empty plate.
+function appHeadOf(addr: string, petname?: string): HTMLElement {
   const nappId = nappIdOf(addr)
   if (persist.getInstalledApp(nappId)) return appHead(nappId)
   const [kind, pubkey, ...d] = addr.split(":")
-  return headLine(icon, {
+  return headLine(appIcon({ size: "s" }), {
     title: petname || d.join(":"),
     author: pubkey,
     authorLabel: null,
@@ -202,7 +223,7 @@ export function appHeadOf(addr: string, petname?: string, icon?: HTMLElement): H
   })
 }
 
-export function appNameOf(addr: string, petname?: string): HTMLElement {
+function appNameOf(addr: string, petname?: string): HTMLElement {
   const nappId = nappIdOf(addr)
   if (persist.getInstalledApp(nappId)) return nappNameEl(nappId)
   const [, pubkey, ...d] = addr.split(":")
@@ -220,6 +241,22 @@ export function foundApp(
     title: tag("title") || tag("d"),
     icon: iconOf({ nappId, icon: tag("icon"), event: manifest }, undefined, size)
   }
+}
+
+// An app set's image, wide: grey without one or when it doesn't load.
+export function setBanner(image?: string): HTMLElement {
+  const banner = el("div", "set-banner")
+  const src = directIconSrc(image)
+  if (src) {
+    const img = document.createElement("img")
+    img.alt = ""
+    img.loading = "lazy"
+    img.addEventListener("load", () => img.classList.add("loaded"))
+    img.addEventListener("error", () => img.remove())
+    img.src = src
+    banner.append(img)
+  }
+  return banner
 }
 
 // A capability's install default for new napps or napplets.

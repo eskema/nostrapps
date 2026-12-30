@@ -2465,7 +2465,8 @@ body.popover-open .napp-body iframe {
   /* word-break: break-all; */
 }
 
-.apps-card .apps-description {
+.apps-card .apps-description,
+.apps-set .apps-description {
   display: -webkit-box;
   -webkit-line-clamp: 3; /* Number of lines to display */
   -webkit-box-orient: vertical;
@@ -2697,12 +2698,15 @@ body.popover-open .napp-body iframe {
 .apps-set {
   display: grid;
   grid-template-areas:
-    "icon"
+    "banner"
     "title"
-    "author"
-    "holds";
+    "about"
+    "apps"
+    "handlers"
+    "author";
   grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  /* A shorter description than the next card's: the rest still lines up. */
+  grid-template-rows: auto auto 1fr;
   padding: var(--space-l);
   border: 1px solid var(--rule);
   border-radius: var(--radius-l);
@@ -2713,11 +2717,6 @@ body.popover-open .napp-body iframe {
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
-.apps-set-holds {
-  grid-area: holds;
-  opacity: 0.6;
-}
-
 /* Each over the one before: a plate has to cover what's under it, and is cut
    out of it by a line of the surface. */
 .apps-set-icons {
@@ -2726,6 +2725,48 @@ body.popover-open .napp-body iframe {
   grid-auto-flow: column;
   grid-auto-columns: calc(var(--app-icon-m) * 0.75);
   justify-content: start;
+}
+
+/* Its image, 3 to 1: grey until there is one. */
+.set-banner {
+  position: relative;
+  aspect-ratio: 3 / 1;
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.set-banner > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--duration-enter) var(--ease);
+}
+.set-banner > img.loaded {
+  opacity: 1;
+}
+
+/* Over the card's padding, to its edges. */
+.apps-set > .set-banner {
+  grid-area: banner;
+  margin: calc(var(--space-l) * -1) calc(var(--space-l) * -1) var(--space-xs);
+  border-radius: calc(var(--radius-l) - 1px) calc(var(--radius-l) - 1px) 0 0;
+}
+
+.apps-detail-overlay > .set-banner {
+  width: 100%;
+  max-height: 14rem;
+}
+
+.apps-set > .apps-set-icons {
+  grid-area: apps;
+  margin-top: var(--space-s);
+}
+
+.apps-set > .apps-author {
+  margin-bottom: 0;
 }
 
 .apps-detail-overlay .apps-set-icons {
@@ -3025,6 +3066,22 @@ body.popover-open .napp-body iframe {
 }
 .config-new > .ui-input[hidden] + .btn {
   grid-column: 2;
+}
+/* An app set's description and image link, a line each under its title and
+   drawn as it is, the image between them. */
+.config-about {
+  display: grid;
+  gap: var(--space-s);
+}
+.config-about .ui-input {
+  font: inherit;
+}
+/* As wide as on the set's card. */
+.config-about > .set-banner {
+  width: min(16rem, 100%);
+}
+.config-new:has(+ .config-about:not([hidden])) {
+  padding-bottom: 0;
 }
 /* The app types kept, in a row; then the tabs for where things go, and a
    block per half. */

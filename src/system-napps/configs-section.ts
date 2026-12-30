@@ -1,15 +1,15 @@
 // Settings' configurations section: "new configuration" first, tabs for what
 // it is, public (an app set) or private (a backup), a title with save beside
-// it, the app types kept, then the apps, spaces, handlers, settings,
-// permissions for every app and, for a backup, relay choices and napplet data,
-// ticked one by one. Then the
-// account's own, saved here or found on relays, a line each (title, what it
-// is, date) that opens to what it holds, a backup decrypted on open. Save
-// keeps it here; publishing is in the line. An app set's title already used
-// replaces that one; each backup is one more. The action defaults go in as
-// handlers, and an app's remembered picks with it. A payload more than one
-// action carries goes under payloads, named, and the actions show the name;
-// any other is summed up on its line, opening to all of it.
+// it, a description and an image under it, the app types kept, then the apps,
+// spaces, handlers, settings, permissions for every app and, for a backup,
+// relay choices and napplet data, ticked one by one. Then the account's own,
+// saved here or found on relays, a line each (title, what it is, date) that
+// opens to what it holds, a backup decrypted on open. Save keeps it here;
+// publishing is in the line. An app set's title already used replaces that
+// one; each backup is one more. The action defaults go in as handlers, and an
+// app's remembered picks with it. A payload more than one action carries goes
+// under payloads, named, and the actions show the name; any other is summed up
+// on its line, opening to all of it.
 import type { NostrEvent } from "@nostr/tools/core"
 import type { AppType, NappWindowState, SystemCtx } from "../types.js"
 import * as persist from "../persistence.js"
@@ -19,6 +19,7 @@ import {
   BACKUP_KIND,
   CONFIG_KIND,
   type ConfigAction,
+  type ConfigApp,
   type Configuration,
   type Decision
 } from "../configuration.js"
@@ -38,6 +39,7 @@ import {
   repeatedPayloads,
   windowActions,
   fetchOwnConfigurations,
+  findManifests,
   keepFetched,
   listSaved,
   publishRelays,
@@ -79,8 +81,10 @@ import {
   handlerLabel,
   notAllowed,
   payloadLine,
+  setBanner,
   setLines,
   setWindows,
+  type Contents,
   type LineItem,
   type PermSet
 } from "./config-contents.js"
@@ -150,6 +154,10 @@ type Line = {
   relays: HTMLDetailsElement
   viewSlot: HTMLElement
   flowKey?: string
+  // Its apps with no icon yet, not being installed, and what gives them one.
+  missing: ConfigApp[]
+  land?: Contents["land"]
+  stop?: () => void
   saved: SavedConfig
 }
 // A payload of the form's that more than one action carries: its name field.
@@ -175,15 +183,41 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
   wrap.appendChild(configs)
   // By key: a newer app set of the same d takes its line.
   const lines = new Map<string, Line>()
+  // Of the apps in them that aren't installed.
+  const manifests = new Map<string, NostrEvent>()
 
   const titleRow = document.createElement("div")
   titleRow.className = "share-title-row backup-new config-new"
   const title = input({ placeholder: "title", spellcheck: false })
   title.setAttribute("aria-label", "configuration title")
   const save = button({ label: "save", variant: "primary", onClick: () => void saveNew() })
-  // A backup has no title: it goes by its date.
+  const description = input({ placeholder: "description" })
+  description.setAttribute("aria-label", "configuration description")
+  const image = input({ type: "url", placeholder: "image link", spellcheck: false })
+  image.setAttribute("aria-label", "configuration image link")
+  // The image over its link, once that's been typed.
+  let banner = setBanner()
+  let shown = ""
+  let typing = 0
+  const showImage = () => {
+    window.clearTimeout(typing)
+    const src = linkOf(image.value.trim())
+    if (src === shown) return
+    shown = src
+    const next = setBanner(src)
+    banner.replaceWith(next)
+    banner = next
+  }
+  image.addEventListener("input", () => {
+    window.clearTimeout(typing)
+    typing = window.setTimeout(showImage, 400)
+  })
+  image.addEventListener("change", showImage)
+  const about = el("div", "config-about", description, banner, image)
+  // A backup has none of them: it goes by its date.
   const ready = () => {
     title.hidden = mode === "private"
+    about.hidden = mode === "private"
     save.disabled = mode === "public" && !title.value.trim()
   }
   title.addEventListener("input", ready)
@@ -250,7 +284,7 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
   const appsLine = el("div", "config-part-head")
   appsHead.before(appsLine)
   appsLine.append(appsHead, actionsBox)
-  createBody.append(modeTabs, titleRow, status, typeRow, ...Object.values(parts).map(p => p.el))
+  createBody.append(modeTabs, titleRow, about, status, typeRow, ...Object.values(parts).map(p => p.el))
 
   // In the body only while some payload is carried more than once. Lines by
   // payload JSON; refs, the name each goes by.
@@ -270,6 +304,9 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     editing = null
     createLabel.textContent = "new configuration"
     title.value = ""
+    description.value = ""
+    image.value = ""
+    showImage()
     status.textContent = ""
     picks.clear()
     changing.clear()
@@ -358,6 +395,10 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     sync()
     const c = buildConfiguration({ ...selection(text), names: refs })
     if (mode === "private") c.d = ""
+    else {
+      c.description = description.value.trim() || undefined
+      c.image = linkOf(image.value.trim()) || undefined
+    }
     const kind = mode === "public" ? CONFIG_KIND : BACKUP_KIND
     const was = editing
     if (was && was.saved.kind === kind) {
@@ -404,12 +445,16 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
       controls,
       relays: details({ summary: "not published", fold: true, class: "config-published" }),
       viewSlot: document.createElement("span"),
+      missing: [],
       saved
     }
     head.append(status, controls)
     body.append(head, l.relays)
     el.appendChild(body)
-    el.addEventListener("toggle", () => void decrypt(l))
+    el.addEventListener("toggle", () => {
+      icons(l)
+      void decrypt(l)
+    })
     fill(l)
     return l
   }
@@ -436,6 +481,7 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     void where(l)
     const body = l.el.querySelector(".backup-body")!
     body.replaceChildren(body.children[0], l.relays)
+    l.missing = []
     if (!c) {
       body.append(el("p", "backup-version-status", "decrypting…"))
       return
@@ -445,7 +491,32 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
       p.textContent = c.description
       body.appendChild(p)
     }
-    body.append(...contentsOf(c))
+    const holds = contentsOf(c)
+    body.append(...holds.parts)
+    l.missing = holds.missing
+    l.land = holds.land
+    icons(l)
+  }
+
+  // The icons of its apps that aren't installed, once it's open: looked up
+  // where the configuration says they are, the ones not found again when it's
+  // opened again.
+  function icons(l: Line) {
+    l.stop?.()
+    if (!l.el.open) return
+    const land = (addr: string, manifest: NostrEvent) => {
+      l.missing = l.missing.filter(a => a.addr !== addr)
+      l.land?.(addr, manifest)
+    }
+    for (const a of l.missing) {
+      const manifest = manifests.get(a.addr)
+      if (manifest) land(a.addr, manifest)
+    }
+    if (!l.missing.length) return
+    l.stop = findManifests(l.missing, (addr, manifest) => {
+      manifests.set(addr, manifest)
+      land(addr, manifest)
+    })
   }
 
   function put(saved: SavedConfig) {
@@ -632,6 +703,9 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
     mode = l.saved.kind === BACKUP_KIND ? "private" : "public"
     modeTabs.select(mode)
     title.value = c.title ?? ""
+    description.value = (c.description ?? "").replace(/\s*\n\s*/g, " ")
+    image.value = c.image ?? ""
+    showImage()
     ready()
     sync()
     const appAddr = new Map(configurableApps().map(a => [a.nappId, addrFor(a)]))
@@ -1091,8 +1165,14 @@ export function configsSection(ctx: SystemCtx): { el: HTMLDetailsElement; unmoun
       unsubTheme()
       unsubRelays()
       unsubAccount()
+      for (const l of lines.values()) l.stop?.()
     }
   }
+}
+
+// A link typed without its scheme is https.
+function linkOf(v: string): string {
+  return !v || /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`
 }
 
 // A name a payload can go by ([A-Za-z0-9_-]), "" when nothing is left.

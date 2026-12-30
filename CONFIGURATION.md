@@ -13,6 +13,8 @@ Only `d` is required. Unknown tags and fields are ignored. An invalid tag is ski
 ["image", "<url>"]
 ```
 
+`image` is a banner, 3:1, cropped to fit.
+
 ## Fields
 
 Tags may end in fields, each `"<key> <value>"`. A key alone is a flag. Fields may repeat.
