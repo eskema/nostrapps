@@ -4189,12 +4189,10 @@ function spaceAsLink(name: string): string | null {
   for (const w of windowsInReadingOrder()) {
     const input = addressFor(w.nappId)
     if (!input) continue
-    const last = new Map<string, unknown>()
-    for (const a of persist.currentActions(w)) last.set(a.name, a.payload)
     const actions: LinkAction[] = []
-    for (const [n, p] of last) {
-      const payload = encodePayload(n, p)
-      if (payload !== null) actions.push({ name: n, payload })
+    for (const a of persist.lastActions(w)) {
+      const payload = encodePayload(a.name, a.payload)
+      if (payload !== null) actions.push({ name: a.name, payload })
     }
     windows.push({ input, actions })
   }
@@ -4219,8 +4217,6 @@ async function shareCurrentSpace() {
       const icon = installed
         ? await withTimeout(iconSrcFor(installed, true), 1500, "icon").catch(() => null)
         : null
-      const last = new Map<string, unknown>()
-      for (const a of persist.currentActions(w)) last.set(a.name, a.payload)
       return {
         key: w.nappId,
         title: w.petname,
@@ -4228,7 +4224,10 @@ async function shareCurrentSpace() {
         iconBlob: temp ? iconBlobFrom(iconTag, temp.files, temp.manifest) : undefined,
         type: persist.classifyNappId(w.nappId),
         shareable: !!shareableFor(w.nappId),
-        actions: [...last].map(([n, p]) => ({ name: n, payload: encodePayload(n, p) }))
+        actions: persist.lastActions(w).map(a => ({
+          name: a.name,
+          payload: encodePayload(a.name, a.payload)
+        }))
       }
     })
   )

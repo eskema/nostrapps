@@ -265,10 +265,21 @@ export function getLoadedActions(instanceId: string): {
   return { actions, ahead: Math.min(actions.length, entry?.actionsAhead || 0) }
 }
 
-// The actions up to where the window is: what a share link carries.
+// The actions up to where the window is.
 export function currentActions(entry: NappWindowState): Array<{ name: string; payload: unknown }> {
   const actions = entry.loadedActions || []
   return actions.slice(0, actions.length - Math.min(actions.length, entry.actionsAhead || 0))
+}
+
+// What a share link or a configuration carries: of those, the last payload
+// per action, in the order they were last used, so it ends on what it shows.
+export function lastActions(entry: NappWindowState): Array<{ name: string; payload: unknown }> {
+  const last = new Map<string, unknown>()
+  for (const a of currentActions(entry)) {
+    last.delete(a.name)
+    last.set(a.name, a.payload)
+  }
+  return [...last].map(([name, payload]) => ({ name, payload }))
 }
 
 // ─── Remembered window sizes ───────────────────────────────────────

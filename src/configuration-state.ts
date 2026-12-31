@@ -423,9 +423,9 @@ function fromText(d: { name: string; payload: string }): ConfigAction {
   return { name: d.name, payload: d.payload ? decodePayload(d.name, d.payload) : null }
 }
 
-// What a window goes in with: its history up to where it is.
+// What a window goes in with.
 export function windowActions(w: NappWindowState): ConfigAction[] {
-  return persist.currentActions(w).map(compact)
+  return persist.lastActions(w).map(compact)
 }
 
 // A resolved event (what view:<kind> windows hold) goes in as a pointer: the
