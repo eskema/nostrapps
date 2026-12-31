@@ -68,9 +68,12 @@ export function nameEl(title: string, author?: string | null): HTMLElement {
 
 // What an Apps card says under a title: "<type> from <author>", or "<type> ·
 // dev" with no manifest. The small words are semibold (.napp-byline-meta);
-// the author is the kit's and fills itself in. A caller can go on with
-// meta(), "… wants to".
-export function nappByline(napp: Pick<NappName, "author" | "authorLabel" | "type">) {
+// the author is the kit's and fills itself in, a link with onAuthor. A caller
+// can go on with meta(), "… wants to".
+export function nappByline(
+  napp: Pick<NappName, "author" | "authorLabel" | "type">,
+  onAuthor?: (pubkey: string) => void
+) {
   const line = document.createElement("div")
   line.className = "napp-byline"
   const meta = (text: string) => {
@@ -80,7 +83,7 @@ export function nappByline(napp: Pick<NappName, "author" | "authorLabel" | "type
     line.append(s)
   }
   if (napp.type) meta(napp.author ? `${napp.type} from ` : napp.type)
-  if (napp.author) line.append(authorEl(napp.author, { link: false }))
+  if (napp.author) line.append(authorEl(napp.author, { link: !!onAuthor, onClick: onAuthor }))
   else if (napp.authorLabel) meta(napp.type ? ` · ${napp.authorLabel}` : napp.authorLabel)
   return Object.assign(line, { meta })
 }

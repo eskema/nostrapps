@@ -3100,24 +3100,25 @@ body.popover-open .napp-body iframe {
 }
 /* An app: its icon, its name, then "<type> from <author>" on the same line
    when it fits, else whole on the next, under the icon. */
-.config-app > .ui-app-icon {
+.config-app > .ui-app-icon,
+.config-app-open > .ui-app-icon {
   vertical-align: top;
   margin-right: var(--space-s);
 }
 .config-app > .napp-byline {
   display: inline-block;
 }
-/* The line as a link to the app: in its own type, lit, the name underlined on
-   hover, as a napp's is in settings' permissions. */
-.share-action-name > .config-app-open {
+/* The icon and name as a link to the app: in the line's own type, lit, the name
+   underlined on hover, as a napp's is in settings' permissions. */
+.config-app > .config-app-open {
   display: inline-block;
   font: inherit;
   text-align: start;
 }
-.share-action-name > .config-app-open:enabled {
+.config-app > .config-app-open:enabled {
   opacity: 1;
 }
-.config-app-open:hover:enabled .config-app > strong {
+.config-app-open:hover:enabled > strong {
   text-decoration: underline;
 }
 /* A row's tick sits on its first line, not across the name and byline. */

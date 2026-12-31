@@ -39,7 +39,8 @@ export const PERM_SETS: Array<{ set: PermSet; label: string }> = [
 // spaces with their windows, and the rest a line each. counts: a space says how
 // many windows it has. titles: an app that isn't installed goes by its
 // manifest's title once it's here, not the name it has in there. open: the apps
-// listed are links, given the manifest; one with none here isn't.
+// listed are links, given the manifest; one with none here isn't. profile:
+// their authors are.
 export type Contents = {
   parts: HTMLElement[]
   // Its apps that aren't installed, a plate each until land has the manifest.
@@ -50,10 +51,11 @@ export type ContentsOpts = {
   counts?: boolean
   titles?: boolean
   open?: (addr: string, manifest: NostrEvent) => void
+  profile?: (pubkey: string) => void
 }
 export function contentsOf(
   c: Configuration,
-  { counts = true, titles = false, open }: ContentsOpts = {}
+  { counts = true, titles = false, open, profile }: ContentsOpts = {}
 ): Contents {
   const out: HTMLElement[] = []
   const installed = (addr: string) => !!persist.getInstalledApp(nappIdOf(addr))
@@ -82,8 +84,8 @@ export function contentsOf(
       class: "config-app-open",
       onClick: () => open(addr, manifests.get(addr)!)
     })
-    head.replaceWith(b)
-    b.append(head)
+    b.append(...head.querySelectorAll(":scope > .ui-app-icon, :scope > strong"))
+    head.prepend(b)
   }
   if (apps.length) {
     out.push(
@@ -95,7 +97,7 @@ export function contentsOf(
             ...(a.action ? [actionItem(a.action)] : []),
             ...a.handlers.map(h => handlerItem(h.action, h.addr, () => nameOf(h.addr)))
           ])
-          const head = headOf(a.addr)
+          const head = keep(a.addr, appHeadOf(a.addr, a.name, profile))
           heads.set(a.addr, head)
           return { name: head, detail }
         })
@@ -199,7 +201,7 @@ export function contentsOf(
       for (const line of lines.get(addr) ?? []) {
         const { title, icon } = foundApp(manifest)
         if (titles) line.querySelector("strong")!.textContent = title
-        line.querySelector(":scope > .ui-app-icon")?.replaceWith(icon)
+        line.querySelector(".ui-app-icon")?.replaceWith(icon)
       }
       link(addr, manifest)
     }
@@ -239,16 +241,21 @@ function savedPart(
 
 // The icon, then the name with "<type> from <author>" under it. An app not
 // installed here has an empty plate.
-function appHeadOf(addr: string, petname?: string): HTMLElement {
+function appHeadOf(
+  addr: string,
+  petname?: string,
+  onAuthor?: (pubkey: string) => void
+): HTMLElement {
   const nappId = nappIdOf(addr)
-  if (persist.getInstalledApp(nappId)) return appHead(nappId)
+  if (persist.getInstalledApp(nappId)) return appHead(nappId, onAuthor)
   const [kind, pubkey, ...d] = addr.split(":")
-  return headLine(appIcon({ size: "s" }), {
+  const napp = {
     title: petname || d.join(":"),
     author: pubkey,
     authorLabel: null,
     type: persist.classifyEvent(Number(kind))
-  })
+  }
+  return headLine(appIcon({ size: "s" }), napp, onAuthor)
 }
 
 function appNameOf(addr: string, petname?: string): HTMLElement {
@@ -312,13 +319,14 @@ export function notAllowed(
     .join(", ")
 }
 
-export function appHead(nappId: string): HTMLElement {
-  return headLine(nappIcon(nappId), nappName(nappId))
+export function appHead(nappId: string, onAuthor?: (pubkey: string) => void): HTMLElement {
+  return headLine(nappIcon(nappId), nappName(nappId), onAuthor)
 }
 
 export function headLine(
   icon: HTMLElement | undefined,
-  napp: Pick<NappName, "title" | "author" | "authorLabel" | "type">
+  napp: Pick<NappName, "title" | "author" | "authorLabel" | "type">,
+  onAuthor?: (pubkey: string) => void
 ): HTMLElement {
   return el(
     "span",
@@ -326,7 +334,7 @@ export function headLine(
     ...(icon ? [icon] : []),
     el("strong", "", napp.title),
     " ",
-    nappByline(napp)
+    nappByline(napp, onAuthor)
   )
 }
 

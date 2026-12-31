@@ -145,6 +145,10 @@ export function appSets(o: AppSetsOpts) {
   }
 }
 
+const openProfile = (pubkey: string) => {
+  dispatchAction("apps", "profile", pubkey).catch(() => {})
+}
+
 // "app set from <author>", as an app's card says its type.
 function byline(pubkey: string): HTMLElement {
   const line = el(
@@ -154,7 +158,7 @@ function byline(pubkey: string): HTMLElement {
       picture: "s",
       onClick: (_pubkey, e) => {
         e.stopPropagation()
-        dispatchAction("apps", "profile", pubkey).catch(() => {})
+        openProfile(pubkey)
       }
     })
   )
@@ -280,7 +284,8 @@ export function setDetail(
     open(addr, manifest) {
       const listed = known(addr)
       open(listed && listed.created_at > manifest.created_at ? listed : manifest)
-    }
+    },
+    profile: openProfile
   })
   const unknown = holds.missing.filter(a => {
     const manifest = known(a.addr)
